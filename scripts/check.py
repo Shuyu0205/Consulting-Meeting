@@ -60,7 +60,7 @@ def main():
                 time.sleep(.2)
         else:
             raise SystemExit("No response from CONTRA")
-        assert info["version"] == "6.6" and info["automaticFallback"] is False
+        assert info["version"] == "6.7" and info["automaticFallback"] is False
         assert not any(x["configured"] for x in info["providers"])
         if not full:
             with client.open(url+"/v6-api/example") as res:
@@ -72,6 +72,7 @@ def main():
             else:
                 raise AssertionError("sample should be unavailable")
             test("planning_contract",url)
+            test("continuity_contract")
             print("Upload-first verification passed. Local only.")
             return
         with client.open(url + "/v6/example.pptx", timeout=10) as response:

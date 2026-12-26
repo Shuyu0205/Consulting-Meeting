@@ -70,7 +70,7 @@ function chrome(){
  <button class="brand" data-act="home" aria-label="Consulting Meeting · 会前准备"><img src="/v6/mark.svg" alt=""><span>CONSULTING<br>MEETING</span></button>
  <nav aria-label="会谈阶段">${steps.map((s,i)=>b('step:'+i,s,'navitem',`${step===i?'aria-current="step"':''} ${(i>0&&!S.deck.pages.length||i===3&&!S.turns.length||i===2&&step===0&&!q())?'disabled':''}`)).join('')}</nav>
  <div class="tools">${permissionButton()}${modelControl()}${mini('library','history','我的会谈','id="library"')}${mini('save','save',S.current?'保存本场到当前浏览器':'保存会前草稿到当前浏览器')}</div></div>`;
- $('#bottom').innerHTML='<span>CONSULTING MEETING　6.6</span><span>'+h(targetLine())+'　·　模拟会谈，观点与立场不代表真实决定</span>';
+ $('#bottom').innerHTML='<span>CONSULTING MEETING　6.7</span><span>'+h(targetLine())+'　·　模拟会谈，观点与立场不代表真实决定</span>';
 }
 function settings(seat=''){
  const session=S;

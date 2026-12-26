@@ -318,7 +318,7 @@ function groundedRevision(s,k,active,ref,latest){
 
 
 export function exportTranscript(s){
- const header=['Consulting Meeting 6.6　会谈实录 · 模拟会议','材料　'+s.deck.name,'汇报定位　'+purposeTitle(s),'目标　'+s.goal,
+ const header=['Consulting Meeting 6.7　会谈实录 · 模拟会议','材料　'+s.deck.name,'汇报定位　'+purposeTitle(s),'目标　'+s.goal,
   '以下仅导出已提交的内容，没有请求新的推理。','已采用的模型　'+[...new Set(s.modelRecord.map(actual))].join('、'),
   '模拟观点不构成任何实际决定。'];
  const body=s.turns.map((u,i)=>{
