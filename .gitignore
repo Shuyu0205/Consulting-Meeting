@@ -69,3 +69,4 @@ tmp/
 *.mp4
 *.html
 !v6/web/index.html
+!v6/web/hybrid.html

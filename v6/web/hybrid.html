@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CONTRA 6.9 · 规划会谈</title>
+<link href="/v6/room.css" rel="stylesheet"><link href="/v6/hybrid.css" rel="stylesheet">
+</head><body>
+<header><strong>CONTRA <span>6.9</span></strong><label>虚构规划会段　<select id="case" aria-label="虚构规划会段"></select></label><div id="origin"></div></header>
+<main><div class="intro"><b>专项汇报　/　仅收反馈</b><span id="mode"></span></div>
+<div class="cols"><section>
+<div id="room"></div><div id="record" aria-live="polite"></div>
+<form id="next"><div class="space"><label for="answer" id="label">顾问发言</label><small id="status" role="status"></small></div>
+<textarea id="answer" rows="4" maxlength="3900" required></textarea>
+<div class="space"><button type="button" id="back">回看上一段</button><button id="submit" disabled>读取材料</button></div></form>
+</section><aside>
+<div class="paper"><div class="space"><b>方案原文</b><div id="pages"></div></div><div id="content"></div></div>
+<div class="paper" id="position"></div><div class="paper"><b>议题记录</b><div id="issues"></div></div>
+</aside></div><details id="minutes"><summary>已发生的会谈</summary><div></div></details></main>
+<script type="module" src="/v6/hybrid.js"></script></body></html>
