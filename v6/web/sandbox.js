@@ -1,7 +1,7 @@
 /* Meeting setup. The map and the matrix share one board.
  * Nothing here sends data or persists a draft. Saving a named preset is explicit. */
 const defaults = [
-  ['scope','报销与例外'], ['system','系统改造与集成'], ['staffing','岗位与峰值'], ['value','投入与成效'], ['mandate','试点与移交']
+  ['scope','建设范围'], ['system','整体规划'], ['staffing','组织与分工'], ['value','投入与成效'], ['mandate','授权与后续安排']
 ].map(([id,title])=>({id,title}));
 const powers = {approve:'批准', consent:'专业同意', advise:'建议', inform:'知悉'};
 const influence = {1:'参考',2:'重要',3:'关键'};
@@ -59,7 +59,14 @@ export function presetBoard(index=0) {
 // Newly uploaded material starts without facts, identities or case assumptions
 // from the example. Each office is a suggested remit, editable before the meeting.
 export function planningBoard(index=0){
- const b=presetBoard(index);
+ const review=Number(index)===1;
+ const keys=['president','cfo','cto','service'];
+ const focus=[['scope','value','mandate'],['value','staffing','scope'],['system','mandate'],['scope','staffing']];
+ const influence=[[3,2,2,3,3],[3,2,3,3,2],[2,3,1,2,2],[3,1,3,2,1]];
+ const people=keys.map((id,i)=>({id,focus:focus[i],support:(review?[-1,0,1,0]:[0,2,-1,0])[i],
+    powers:perTopic(Array(5).fill(i===0&&!review?'approve':'advise')),influence:perTopic(influence[i])}));
+ const relations=[[3,1,'协同'],[1,0,'汇报'],[2,0,'汇报'],[1,2,'协同']].map(([i,j,type])=>({from:keys[i],to:keys[j],type}));
+ const b={highest:review?'':'president',people,relations};
  const initial=[
    ['总经理','经营决策负责人','统筹经营表现与资源分配。','希望投入能改变业务结果。','为什么现在值得投入，哪些结果会改变下一阶段的决定？'],
    ['财务负责人','财务负责人','统筹财务、内控与资源安排。','希望收益和控制边界可以复核。','新增的属地工作和过渡成本是否会抵消收益？'],
@@ -70,6 +77,10 @@ export function planningBoard(index=0){
    const [name,title,background,interests,concerns]=initial[i];
    Object.assign(p,{name,title,background,interests,concerns});
  });
+ b.people[0].boundary=index?'收集各方意见，另行报审。':'按本次授权审议资源安排。';
+ b.people[1].boundary='提出财务意见，核实管理成效。';
+ b.people[2].boundary='判断现有能力与规划的衔接，提供专业意见。';
+ b.relations[3].note='共同评估现有能力和投资需求。';
  b.people[3].boundary='代表一线说明业务影响和采用条件，无单独审批权限。';
  b.relations[0].note='共同核算业务变化和保留在一线的工作。';
  b.relations[1].note='汇报预期收益与集团整体资源影响。';
@@ -107,7 +118,7 @@ export function validateBoard(board,topics=defaults) {
   return issue(board,topics)?.msg||'';
 }
 
-const presets=[
+const basePresets=[
   ['经营班子审议','总裁有批准权。财务主动支持，技术对新增投入持质疑态度。'],
   ['跨部门预审','最终决策人在场外。技术倾向支持，财务中立，总裁持质疑态度。']
 ];
@@ -225,7 +236,8 @@ function nextId(people){
   return 'guest_'+n;
 }
 
-export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=defaults,discussion,goal,choice=()=>'',onBack=()=>{},onNext=()=>{},onChange=()=>{}}={}) {
+export function mountSandbox(root,{boardPresets=null,presetLabels=null,board=planningBoard(),topics=defaults,discussion,goal,choice=()=>'',onBack=()=>{},onNext=()=>{},onChange=()=>{}}={}) {
+  const presets=presetLabels||basePresets;
   const abort=new AbortController(), events={signal:abort.signal};
   const host=document.createElement('section');
   host.className='sd-root';
@@ -428,7 +440,7 @@ export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=
   function choosePreset(){
     let saved=[],warn='';
     try{saved=readLocal(topics);}catch{warn='当前浏览器无法读取本机预设。';}
-    let html=presets.map(([name,info],i)=>button('usePreset','<div><b>'+name+'</b><small>'+info+'</small></div>'+icon('arrow',16),'data-built="'+i+'"','sd-scenario')).join('');
+    let html=presets.map(([name,info],i)=>button('usePreset','<div><b>'+h(name)+'</b><small>'+h(info)+'</small></div>'+icon('arrow',16),'data-built="'+i+'"','sd-scenario')).join('');
     if(saved.length){
       html+='<h3>本机预设</h3>'+saved.map(({name,board:b})=>'<div class="sd-local">'+button('useLocal','<div><b>'+h(name)+'</b><small>'+h(b.people.map(titleOf).join('、'))+'</small></div>'+icon('arrow',16),'data-preset="'+h(name)+'"','sd-scenario')+
         button('deleteLocal',icon('remove',17),label('删除预设 '+name)+' data-preset="'+h(name)+'"','sd-round')+'</div>').join('');
@@ -586,7 +598,7 @@ export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=
       case 'presets':return choosePreset();
       case 'usePreset':{
         const i=Number(btn.dataset.built);
-        return setPreset(presets[i][0],boardPresets?.[i]?structuredClone(boardPresets[i]):presetBoard(i));
+        return setPreset(presets[i][0],boardPresets?.[i]?structuredClone(boardPresets[i]):boardPresets?planningBoard(i):presetBoard(i));
       }
       case 'useLocal':
         try{

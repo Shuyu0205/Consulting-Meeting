@@ -189,7 +189,7 @@ class Changed(Shape):
 
 
 class RecordedPrompt(Prompt):
-    basisMethod:Literal['','seat','check','mandate','local']=''
+    basisMethod:Literal['','seat','check','mandate','local','record']=''
     premise:Provenance|None=None
     track:Record|None=None
 
@@ -249,6 +249,7 @@ class Memo(Shape):
     moves:list[Text]=Field(default_factory=list,max_length=30)
 
 class Context(Shape):
+    activePage:PageNo|None=None
     # Missing purpose is reserved for the 6.3 wire contract.
     purpose:Literal["","planning","design"]=""
     handoff:bool=False
@@ -275,6 +276,7 @@ class Context(Shape):
     @model_validator(mode='after')
     def consistent(self):
         count=len(self.pages)
+        if self.activePage and self.activePage>count:raise ValueError("outside deck")
         if len(set(self.discussion))!=len(self.discussion):raise ValueError("duplicate focus")
         seats={p.id for p in self.board.people}
         if set(self.seatModels)-seats or set(self.memory)-seats:raise ValueError("seat mismatch")

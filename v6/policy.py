@@ -133,7 +133,22 @@ async def act(ctx,model):
         from . import mandate
         mandate.finalize(ctx,out,conflict=proof.blocked)
         out['claims']=proof.claims
-        out['next']['basisMethod']='local'
+        # No speaker is attributed to a local evidence gap.
+        record=r['next'].get('recordOnly') and r['next']['text']==out['next']['text']
+        out['next']['basisMethod']='record' if record else 'local'
+        if record:
+            out['reactions']=[]
+            for row in out['positions']:
+                row['cue']='听取说明'
+            return {**out,'engine':meta}
+        if ctx.get('purpose')=='planning':
+            # A cue describes the current speech act, never inferred consent.
+            lead=out['next']['speaker']
+            for row in out['positions']:
+                if row['id']!=lead:
+                    if row.get('cue') in ('等你补充','等你接话'):row['cue']='听取说明'
+                elif row.get('cue') in ('等你补充','等你接话','听取说明'):
+                    row['cue']='等你接话' if out['next']['text'].endswith(('？','?')) else '提出意见'
     return {**out,'engine':meta}
 
 async def agenda(ctx,model):

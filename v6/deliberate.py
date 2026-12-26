@@ -1414,8 +1414,14 @@ def simulate(ctx: J) -> J:
         pending=ctx["turns"][-1]["result"]["next"]
         prompt={**pending,"reason":cause}
     else:
-        who,why=_speaker(ctx,pos,topic,mode)
-        prompt=_question(ctx,topic,mode,who,pos,judgment,sig,cause+why)
+        from .planning import plan
+        prompt=plan(ctx,pos,topic,mode)
+        if prompt is None:
+            who,why=_speaker(ctx,pos,topic,mode)
+            prompt=_question(ctx,topic,mode,who,pos,judgment,sig,cause+why)
+        else:
+            topic=prompt['topic']
+            mode='planned'
     if mode=="close" and judgment:
         prompt["phase"]="wrap"
         if topic==k:

@@ -60,6 +60,7 @@ class IndependentSeats(unittest.TestCase):
 
     def setUp(self):
         scope = contextlib.ExitStack()
+        scope.enter_context(patch.object(app.api.state, "fixture", True, create=True))
         self.addCleanup(scope.close)
         self.keys = {m["credential"]: secrets.token_hex(20) for m in (PRIMARY, SECONDARY)}
         scope.enter_context(patch.object(provider, "env",

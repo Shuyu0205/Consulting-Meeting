@@ -14,11 +14,12 @@ function repairs(s){
  s.turns.forEach((u,i)=>u.result.judgment.resolves.forEach(n=>done.set(n,i+1)));
  return done
 }
+const attribution=(s,q)=>q.basisMethod==='record'?'本地会谈记录':named(s,q.speaker);
 export function historyLines(s,reverse=false,open=false,print=false){
  const fixed=repairs(s);
  const lines=s.turns.map((u,i)=>{
   const j=u.result.judgment,ask=u.prompt,seq=i+1,previous=i?s.turns[i-1].prompt:null;
-  const kind=u.respondingTo?'顾问接话':u.manual?'顾问换题':!previous?'自动开场':previous.topic!==ask.topic?'自动转场':previous.speaker!==ask.speaker?'自动接话':'继续追问';
+  const kind=ask.basisMethod==='record'?'顾问主动汇报':u.respondingTo?'顾问接话':u.manual?'顾问换题':!previous?'自动开场':previous.topic!==ask.topic?'自动转场':previous.speaker!==ask.speaker?'自动接话':'继续追问';
   const past=(i?s.turns[i-1].result:s.opening).positions;
   const why=u.result.positions.map(z=>{
    const before=past.find(p=>p.id===z.id),old=before.support;
@@ -29,12 +30,12 @@ export function historyLines(s,reverse=false,open=false,print=false){
   const resolved=fixed.has(seq);
   const hearing=u.result.calls?.find(c=>c.kind==='reply'&&c.seat===ask.speaker)?.engine||u.result.engine;
   return `<div class="entry">
-   <div class="entry-label"><strong>${pad(seq)}　${h(tt(s,ask.topic))}</strong><span>${kind}${hearing?' · '+h(named(s,ask.speaker))+' 评议 · '+h(actual(hearing)):''}${u.mode==='clarify'?' · 澄清':''} · ${onPage(ask.refs,print)}</span></div>
-   <p class="speakerline"><b>${h(named(s,ask.speaker))}</b>　${h(ask.text)}</p>
+   <div class="entry-label"><strong>${pad(seq)}　${h(tt(s,ask.topic))}</strong><span>${kind}${hearing&&ask.basisMethod!=='record'?' · '+h(attribution(s,ask))+' 评议 · '+h(actual(hearing)):''}${u.mode==='clarify'?' · 澄清':''} · ${onPage(ask.refs,print)}</span></div>
+   <p class="speakerline"><b>${h(attribution(s,ask))}</b>　${h(ask.text)}</p>
    <p class="verbatim">${h(u.answer)}</p>
    ${u.result.reactions.map(z=>`<p class="reaction"><b>${h(named(s,z.id))}</b>　${h(z.text)}</p>`).join('')}
    <details ${open||print?'open':''}><summary>${resolved?'已更正 · 见发言 '+fixed.get(seq):labels[j.kind]}　·　当时${h(u.result.decision.label)}</summary>
-   ${prose('发言缘由',ask.reason)}${prose('前提',originLine(ask))}${(ask.basis||[]).map(e=>`<blockquote>提问所据　${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}${prose('判断',j.reading)}
+   ${prose('发言缘由',ask.reason)}${prose('前提',originLine(ask))}${(ask.basis||[]).map(e=>`<blockquote>原页定位　${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}${prose('判断',j.reading)}
    ${j.evidence.map(e=>`<blockquote>${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}
    ${prose('建议',j.action)}${prose('边界',j.boundary)}${(u.result.claims||[]).map(c=>prose(({confirmed:'核对一致',conflict:'原页冲突',hypothesis:'假设待证',unsupported:'材料未说明'})[c.status]||'核对',c.note)).join('')}
    ${(u.result.reopened||[]).map(c=>prose(named(s,c.owner)+' 重新讨论', '发言 '+c.previousTurn+'「'+c.before+'」→「'+c.quote+'」。'+c.why)).join('')}
@@ -42,7 +43,7 @@ export function historyLines(s,reverse=false,open=false,print=false){
    ${prose('决策依据',u.result.decision.why)}
    <div class="why-list">${why}</div>
    ${(u.result.reactions||[]).map(r=>prose(named(s,r.id)+' 补充',r.text)+(r.basis?onPage(r.basis.map(b=>b.p),print):'')).join('')}
-   ${prose('接下来',named(s,u.result.next.speaker)+'　'+u.result.next.text)}
+   ${prose('接下来',attribution(s,u.result.next)+'　'+u.result.next.text)}
    </details>
   </div>`
  });
@@ -118,12 +119,12 @@ function participant(s,p,i,print){
  const voiced=memory?lines.filter(x=>x.seq>(memory.readAfter||0)&&x.issue&&x.issue!=='outside'&&x.issue!=='unassessed'):[];
  const recent=voiced.at(-1);
  const v=s.report.analysis?.viewpoints.find(a=>a.id===p.id&&a.turns.length&&!a.turns.some(n=>fixed.has(n)));
- const spoke=s.opening.next.speaker===p.id||s.switches.some(t=>t.to.speaker===p.id)||
-  s.turns.some(t=>t.prompt.speaker===p.id||t.result.next.speaker===p.id||t.result.reactions.some(r=>r.id===p.id));
+ const spoke=s.opening.next.basisMethod!=='record'&&s.opening.next.speaker===p.id||s.switches.some(t=>t.to.speaker===p.id)||
+  s.turns.some(t=>t.prompt.basisMethod!=='record'&&t.prompt.speaker===p.id||t.result.next.basisMethod!=='record'&&t.result.next.speaker===p.id||t.result.reactions.some(r=>r.id===p.id));
  const weight=x=>{
  const t=s.turns[x.seq-1],k=t.prompt.topic;
  if(fixed.has(x.seq))return -1;
- return (p.focus.includes(k)?4:0)+p.influence[k]+(p.powers[k]==='consent'?2:0)+(t.prompt.speaker===p.id?1:0)+(['reserved','open'].includes(x.issue)?1:0)+(moves.includes(x)?1:0)
+ return (p.focus.includes(k)?4:0)+p.influence[k]+(p.powers[k]==='consent'?2:0)+(t.prompt.basisMethod!=='record'&&t.prompt.speaker===p.id?1:0)+(['reserved','open'].includes(x.issue)?1:0)+(moves.includes(x)?1:0)
  };
  const current=lines.filter((x,i)=>!s.turns.slice(i+1).some(t=>t.prompt.topic===s.turns[i].prompt.topic));
  const evidence=[...current].reverse().sort((a,b)=>weight(b)-weight(a))[0],turn=s.turns[evidence.seq-1];
@@ -201,7 +202,7 @@ function report(s,print=false){
  <section><div class="sup">${h(purposeTitle(s))}　/　会谈目标</div><p class="goalout">${h(s.goal)}</p>
  ${risk?`<aside>${prose('优先处理',risk)}</aside>`:''}
  ${track?`<h2>会议结论　·　${h(track.mode==='continue'?'顾问提前结束，尚无收口意见':track.label)}</h2>
- ${prose(track.mode==='continue'?'离场时未接续的发言':'收口原话',named(s,finalFloor.speaker)+'　'+finalFloor.text)}
+ ${prose(track.mode==='continue'?'离场时未接续的发言':'收口原话',attribution(s,finalFloor)+'　'+finalFloor.text)}
  ${(finalFloor.basis||[]).map(e=>`<blockquote>${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}
  ${prose('判断理由',track.reason)}
  ${track.concerns.map(v=>`<div class="decision"><div class="between"><h3>${h(s.board.people.find(p=>p.id===v.owner)?.name)}　${h(v.title)}</h3>${onPage([v.source.p],print)}</div>
@@ -317,14 +318,14 @@ function groundedRevision(s,k,active,ref,latest){
 
 
 export function exportTranscript(s){
- const header=['Consulting Meeting 6.5　会谈实录 · 模拟会议','材料　'+s.deck.name,'汇报定位　'+purposeTitle(s),'目标　'+s.goal,
+ const header=['Consulting Meeting 6.6　会谈实录 · 模拟会议','材料　'+s.deck.name,'汇报定位　'+purposeTitle(s),'目标　'+s.goal,
   '以下仅导出已提交的内容，没有请求新的推理。','已采用的模型　'+[...new Set(s.modelRecord.map(actual))].join('、'),
   '模拟观点不构成任何实际决定。'];
  const body=s.turns.map((u,i)=>{
   const t=u.prompt,j=u.result.judgment;
   return [pad(i+1)+'　'+tt(s,t.topic)+'　'+t.refs.map(n=>'P'+n).join('、')+
       (u.respondingTo?'　接续补充':u.manual?'　主动转场':''),
-      named(s,t.speaker)+'　'+t.text,'顾问　'+u.answer,'回应处理　'+(u.result.calls?.length?u.result.calls.filter(c=>c.kind==='reply').map(c=>named(s,c.seat)+' · '+actual(c.engine)).join('、'):actual(u.result.engine)),
+      attribution(s,t)+'　'+t.text,'顾问　'+u.answer,'回应处理　'+(u.result.calls?.length?u.result.calls.filter(c=>c.kind==='reply').map(c=>named(s,c.seat)+' · '+actual(c.engine)).join('、'):actual(u.result.engine)),
       ...u.result.reactions.map(r=>named(s,r.id)+'　'+r.text),
       '当时的判断　'+u.result.decision.label+'　'+u.result.decision.why,
       ...j.evidence.map(e=>'核查　P'+e.p+'　'+e.quote),

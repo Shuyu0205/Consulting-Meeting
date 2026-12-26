@@ -186,6 +186,7 @@ class DispatchTests(unittest.TestCase):
 
     def setUp(self):
         stack = contextlib.ExitStack()
+        stack.enter_context(patch.object(app.api.state, "fixture", True, create=True))
         self.addCleanup(stack.close)
         self.calls, self.traces, self.routes = [], [], []
         self.opts = {}

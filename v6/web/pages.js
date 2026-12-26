@@ -47,6 +47,14 @@ export function pageWindow(host,{deck,number,live,ask,noteCount,pageChanged}){
   (live?'<div class="paper-note-row"><span id="pageState"></span>'+b('notes','核注记录'+(noteCount?' · '+noteCount:'')+ic('next',14),'plain minor')+'</div>':'');
  const el=x=>host.querySelector(x);
  const area=el('.paper-scroll');
+ // Layout changes (draft expansion, a dialog or a viewport resize) also
+ // generate scroll events. Only a reader gesture may change the active page.
+ let gesture=0;
+ const userPan=()=>{gesture=performance.now()+800};
+ for(const name of ['wheel','touchmove','pointerdown','keydown']){
+  area.addEventListener(name,userPan,{passive:true})
+ }
+ area.addEventListener('pointermove',e=>{if(e.buttons)userPan()},{passive:true});
  function mark(){
   el('select').value=cur;
   el('.paper-index strong').textContent=pad(cur);
@@ -66,7 +74,14 @@ export function pageWindow(host,{deck,number,live,ask,noteCount,pageChanged}){
   for(const node of host.querySelectorAll('.paper-refs .ref'))node.classList.toggle('here',node.dataset.act==='page:'+cur);
  }
  function place(){
-  const node=el(slot(cur));if(node)area.scrollTop=node.offsetTop;
+  const node=el(slot(cur));
+  if(node){
+   // Native snap-stop is for user gestures, not a programmatic jump over neighbours.
+   area.style.scrollSnapType='none';
+   area.scrollTo({top:node.offsetTop,behavior:'instant'});
+   void area.scrollTop;
+   area.style.removeProperty('scroll-snap-type');
+  }
  }
  function rebuild(){
   const set=range(deck,cur);
@@ -77,7 +92,7 @@ export function pageWindow(host,{deck,number,live,ask,noteCount,pageChanged}){
  function read(){
   if(cleaned||suppress||!area.clientHeight)return;
   // Changes in page geometry beneath a native modal must not revise the meeting.
-  if(document.querySelector('dialog[open]')&&!host.closest('dialog[open]')){
+  if(performance.now()>gesture||(document.querySelector('dialog[open]')&&!host.closest('dialog[open]'))){
    if(Math.abs(el(slot(cur)).offsetTop-area.scrollTop)>1)place();
    return;
   }
@@ -94,6 +109,7 @@ export function pageWindow(host,{deck,number,live,ask,noteCount,pageChanged}){
    if(cleaned)return;
    // Only shift the window when the user has stopped on a sheet.
    if(delta(at)>2)return;
+   gesture=0;
    if(+nodes[0].dataset.sheet!==Math.max(1,cur-3)||+nodes.at(-1).dataset.sheet!==Math.min(size,cur+3))rebuild();
   },230);
  }
@@ -104,7 +120,7 @@ export function pageWindow(host,{deck,number,live,ask,noteCount,pageChanged}){
  });
  rebuild();area.onscroll=read;observer.observe(area);
  return {
-  go(n){if(n<1||n>size||cleaned)return;clearTimeout(idle);cur=n;pageChanged(n);rebuild()},
+  go(n){if(n<1||n>size||cleaned)return;clearTimeout(idle);gesture=0;cur=n;pageChanged(n);rebuild()},
   close(){cleaned=true;area.onscroll=null;clearTimeout(idle);observer.disconnect();cancelAnimationFrame(resizeFrame)}
  }
 }

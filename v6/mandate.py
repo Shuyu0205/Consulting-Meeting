@@ -564,6 +564,11 @@ def finalize(ctx, out, chair_id=None, choice=None, opinions=None, conflict=False
                 rec.update(mode='continue', label=decision['label'], reason=decision['why'])
             return q['speaker']
         subject = action
+        if kind=='feedback' and opinions is None and not wrap:
+            # A pending local intervention is not a silent room. In particular
+            # mentioning the word “proposal” must not erase a live objection.
+            from .planning import lookup
+            if lookup(ctx):return q['speaker']
         if kind == 'feedback':
             line = (_feedback_line(statement, ctx['answer'], basis)
                     or '把“' + subject + '”作为建议写进修订稿。')

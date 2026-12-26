@@ -1,4 +1,4 @@
-"""Consulting Meeting 6.5, single-user service. Run as v6.app:app from source root."""
+"""Consulting Meeting 6.6, single-user service. Run as v6.app:app from source root."""
 import asyncio, hashlib, json, re
 from pathlib import Path
 from functools import lru_cache
@@ -85,7 +85,7 @@ async def guard(req:Request,call_next):
     try:response=await call_next(req)
     except Exception:
         response=JSONResponse({'detail':'会谈未能完成本次处理。已保留当前内容，请检查材料和服务状态。'},500)
-    response.headers.update({**HEAD,'X-Contra-Interface':'6.5','Content-Security-Policy':CSP})
+    response.headers.update({**HEAD,'X-Contra-Interface':'6.6','Content-Security-Policy':CSP})
     return response
 
 @api.api_route('/',methods=['GET','HEAD'])
@@ -94,7 +94,7 @@ def index():return FileResponse(WEB/'index.html')
 
 @api.api_route('/v6/{file}',methods=['GET','HEAD'])
 def assets(file:str):
-    if file=='example.pptx':
+    if file=='example.pptx' and getattr(api.state,'fixture',False):
         return Response(build(), media_type='application/vnd.openxmlformats-officedocument.presentationml.presentation',
                         headers={'Content-Disposition':'attachment; filename="example.pptx"'})
     if not re.fullmatch(r'[a-z0-9_-]+\.(?:css|js|svg)',file)or not(WEB/file).is_file():raise HTTPException(404)
@@ -105,11 +105,14 @@ def voice():return FileResponse(WEB/'voice.js',media_type='text/javascript')
 
 @api.get('/v6-api/status')
 def status():
-    return dict(version='6.5',providers=provider.profiles(),speech=speech.available(),default=provider.DEFAULT,
+    return dict(version='6.6',providers=provider.profiles(),speech=speech.available(),default=provider.DEFAULT,
                 legacy=False,automaticFallback=False)
 
 @api.get('/v6-api/example')
-def sample():return JSONResponse(example())
+def sample():
+    if getattr(api.state, 'fixture', False):
+        return JSONResponse(example())
+    return JSONResponse({'name':'','pages':[],'images':[],'topics':[],'authorized':False})
 
 @api.post('/v6-api/upload')
 async def uploaded(deck:UploadFile=File(...)):
@@ -117,7 +120,7 @@ async def uploaded(deck:UploadFile=File(...)):
     if len(data)>41943040:raise HTTPException(413,'文件超过 40 MB。')
     name=deck.filename or '方案.pptx'
     async with gate:
-        if data==build():return JSONResponse(await asyncio.to_thread(example))
+        if getattr(api.state,"fixture",False) and data==build():return JSONResponse(await asyncio.to_thread(example))
         return JSONResponse(await asyncio.to_thread(read_deck,data,name))
 
 @api.post('/v6-api/models')

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -34,6 +35,7 @@ def test(name, *args):
 def main():
     full = "--full" in sys.argv
     if full:
+        subprocess.run([sys.executable,"-B","scripts/check.py"],check=True,env=ENV)
         for name in ("fixture", "deliberate_test", "deliberate_matrix", "sandbox_check",
                      "sandbox_privacy", "models", "contract_flow", "contract_ui", "agent_contract", "handoff_contract", "issue_contract", "facts_contract", "mandate_contract", "closure_contract",
                      "leaders_ui"):
@@ -43,7 +45,9 @@ def main():
         port = str(sock.getsockname()[1])
     url = "http://127.0.0.1:" + port
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    proc = subprocess.Popen(["bash", "v6/run.sh"], env={**ENV, "PORT": port})
+    cmd = [sys.executable,"-B","-m","uvicorn","v6.tests.archive:app","--host","127.0.0.1",
+           "--port",port,"--no-access-log"] if full else ["bash","v6/run.sh"]
+    proc = subprocess.Popen(cmd, env={**ENV, "PORT": port})
     try:
         for _ in range(100):
             if proc.poll() is not None:
@@ -56,8 +60,20 @@ def main():
                 time.sleep(.2)
         else:
             raise SystemExit("No response from CONTRA")
-        assert info["version"] == "6.5" and info["automaticFallback"] is False
+        assert info["version"] == "6.6" and info["automaticFallback"] is False
         assert not any(x["configured"] for x in info["providers"])
+        if not full:
+            with client.open(url+"/v6-api/example") as res:
+                assert not json.load(res)["pages"]
+            try:
+                client.open(url+"/v6/example.pptx")
+            except urllib.error.HTTPError as ex:
+                assert ex.code == 404
+            else:
+                raise AssertionError("sample should be unavailable")
+            test("planning_contract",url)
+            print("Upload-first verification passed. Local only.")
+            return
         with client.open(url + "/v6/example.pptx", timeout=10) as response:
             assert response.read(2) == b"PK"
         cases = ["meeting", "upload"] if not full else ["meeting", "review", "upload"]
