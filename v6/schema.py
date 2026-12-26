@@ -181,7 +181,41 @@ class Entry(Shape):
     mode:Literal["reply","clarify"]="reply"
     respondingTo:bool=False
 
+class Readout(Shape):
+    """A seat's first reading, kept separate from the public record."""
+    thesis:Text=Field(min_length=1,max_length=450)
+    topic:TopicKey
+    concern:Text=Field(min_length=1,max_length=300)
+    criterion:Text=Field(min_length=1,max_length=300)
+    importance:Literal["blocking","material","watch"]
+    links:list[Quote]=Field(min_length=1,max_length=3)
+    question:Text=Field(min_length=1,max_length=240)
+
+class Origin(Shape):
+    provider:Literal["openai","compatible"]
+    base:str=Field(max_length=260)
+    requested:str=Field(max_length=100)
+    actual:str=Field(max_length=140)
+    live:bool
+
+class Memo(Shape):
+    seat:Key
+    fingerprint:str=Field(max_length=64)
+    brief:Readout
+    origin:Origin
+    last:Origin
+    thought:Text
+    updated:int=Field(ge=0,le=30)
+    readAfter:int=Field(default=0,ge=0,le=30)
+    positionReason:Text=''
+    moves:list[Text]=Field(default_factory=list,max_length=30)
+
 class Context(Shape):
+    # Missing purpose is reserved for the 6.3 wire contract.
+    purpose:Literal["","planning","design"]=""
+    handoff:bool=False
+    seatModels:dict[Key,Model]=Field(default_factory=dict,max_length=8)
+    memory:dict[Key,Memo]=Field(default_factory=dict,max_length=8)
     board:Board
     topics:list[Topic]=Field(min_length=5,max_length=5)
     discussion:list[TopicKey]=Field(default_factory=lambda:list(IDS),min_length=1,max_length=5)
@@ -205,6 +239,11 @@ class Context(Shape):
         count=len(self.pages)
         if len(set(self.discussion))!=len(self.discussion):raise ValueError("duplicate focus")
         seats={p.id for p in self.board.people}
+        if set(self.seatModels)-seats or set(self.memory)-seats:raise ValueError("seat mismatch")
+        if self.seatModels and (self.engine.provider=="demo" or any(x.provider=="demo" for x in self.seatModels.values())):
+            raise ValueError("invalid seat provider")
+        if (self.seatModels or self.memory) and not self.purpose:raise ValueError("meeting purpose missing")
+        if any(k!=v.seat for k,v in self.memory.items()):raise ValueError("memo owner mismatch")
         if not (all(x.p==i+1 for i,x in enumerate(self.pages))):raise ValueError("invalid meeting structure")
         if not (all(not x.text for x in self.pages if x.kind=='hidden')):raise ValueError("invalid meeting structure")
         if not (set(t.id for t in self.topics)==set(IDS)):raise ValueError("invalid meeting structure")

@@ -124,7 +124,10 @@ async def act(ctx,model):
 
 async def agenda(ctx,model):
     if not provider.external(model):raise HTTPException(409,'演示模式使用可手动调整的议题。')
-    r,meta=await provider.ask(model,'agenda',PLAN,{'goal':ctx['goal'],'pages':ctx['pages']},Agenda,ctx['pinned'])
+    from .agents import FRAME
+    data={'goal':ctx['goal'],'pages':ctx['pages']}
+    if ctx.get('purpose'):data['purpose']=ctx['purpose']
+    r,meta=await provider.ask(model,'agenda',PLAN+FRAME.get(ctx.get('purpose'),''),data,Agenda,ctx['pinned'])
     valid={p['p']for p in ctx['pages'] if p['text']}
     check([t['id']for t in r['topics']]==list(IDS) and all(set(t['refs'])<=valid for t in r['topics']),'议题或页码未通过校验')
     return {**r,'engine':meta}
@@ -166,7 +169,9 @@ async def suggest_people(ctx,model):
         raise HTTPException(409,'离线模式仅使用可编辑的沙盘和预设。')
     check(not ctx['turns'] and not ctx['prompt'],'会中不能更换参会人')
     data={k:ctx[k] for k in ('pages','goal','topics','discussion')}
-    result,meta=await provider.ask(model,'stakeholders',DESIGN_TABLE,data,RolePlan,ctx['pinned'])
+    from .agents import FRAME
+    if ctx.get('purpose'):data['purpose']=ctx['purpose']
+    result,meta=await provider.ask(model,'stakeholders',DESIGN_TABLE+FRAME.get(ctx.get('purpose'),''),data,RolePlan,ctx['pinned'])
     pages={p['p']:p for p in ctx['pages']}
     people=[]
     grounds=[]

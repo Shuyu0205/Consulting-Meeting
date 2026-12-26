@@ -225,7 +225,7 @@ function nextId(people){
   return 'guest_'+n;
 }
 
-export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=defaults,discussion,goal,onBack=()=>{},onNext=()=>{},onChange=()=>{}}={}) {
+export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=defaults,discussion,goal,choice=()=>'',onBack=()=>{},onNext=()=>{},onChange=()=>{}}={}) {
   const abort=new AbortController(), events={signal:abort.signal};
   const host=document.createElement('section');
   host.className='sd-root';
@@ -271,7 +271,7 @@ export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=
   const detailTop=()=>{
     if(small())$('.sd-detail').scrollIntoView({block:'start'});
   };
-  const refresh = (commit=false)=>{
+  const refresh = (commit=false,reset=false)=>{
     const problem=issue(state,topics);
     const el=$('.sd-feedback');
     el.hidden=!problem||!reveal;
@@ -284,11 +284,11 @@ export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=
       const field=problem.field==='focus'?$('.sd-focus'):$('[data-field="'+problem.field+'"]');
       field?.setAttribute('aria-invalid','true');
     }
-    if(commit)onChange(snapshot());
+    if(commit)onChange(snapshot(),reset);
   };
-  const commit=(preserve=false)=>{
+  const commit=(preserve=false,reset=false)=>{
     if(!preserve){undone=null;setMessage();}
-    refresh(true);
+    refresh(true,reset);
   };
   function stopForIssue(){
     const problem=issue(state,topics);
@@ -368,7 +368,7 @@ export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=
   function profile(p){
     return '<div class="sd-pair">'+field(p,['name','姓名或代称','如 林澄'])+field(p,['title','职务','如 首席财务官'])+'</div>'+
       '<div class="sd-field"><span>初始立场</span><div class="sd-levels" role="group" aria-label="初始立场">'+support.map((s,i)=>button('level',s,'data-value="'+(i-2)+'" '+pickState(p.support===i-2),'sd-'+tone(i-2))).join('')+'</div></div>'+
-      fieldText.map(d=>field(p,d)).join('')+
+      choice(p.id)+fieldText.map(d=>field(p,d)).join('')+
       button('editPower','设置关注议题与权责'+icon('arrow',14),'','sd-minor sd-profile-more');
   }
   function policy(p){
@@ -441,7 +441,7 @@ export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=
     state=copy(b);selected=state.highest||state.people[0].id;
     tab='profile';reveal=false;activeLink=-1;
     dialog.close();
-    render();setMessage('已载入“'+name+'”。'+(local?'请核对沿用的权责是否适合本场议题。':''),true);commit(true);
+    commit(true,true);render();setMessage('已载入“'+name+'”。'+(local?'请核对沿用的权责是否适合本场议题。':''),true);
   }
   function savePreset(){
     if(stopForIssue())return;

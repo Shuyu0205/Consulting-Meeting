@@ -1,6 +1,6 @@
 // Profile aliases are server-issued. Only a confirmed target leaves this panel.
 import {api, esc as h, icon} from './ui.js';
-import {service,signature} from './route.js';
+import {service,signature,roleOverride,assigned} from './route.js';
 
 const local = {provider:'demo',base:'',credential:'',model:''};
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9:/._@-]{0,98}$/;
@@ -22,7 +22,7 @@ const glyph = k => `<svg width="16" height="16" viewBox="0 0 24 24" stroke="curr
 // In-memory evidence of the last explicit probe. Never substitute it for a meeting call.
 let lastProbe;
 
-export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,active=false,busy=false,authorized=false,onApply}){
+export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,active=false,busy=false,authorized=false,onApply,session=null,seat='',onScope}){
   if(document.getElementById('settings-dialog'))return;
   const dialog=document.createElement('dialog');
   dialog.id='settings-dialog';
@@ -36,8 +36,16 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
   const live=!!(last?.live && last.actual);
   const wasLocal=last?.provider==='demo'||(!last&&active&&current.provider==='demo');
   const actual=live?last.actual:(wasLocal?'本地引导':'暂无记录');
-  const actualSource=live?service(last):wasLocal?'仅本地处理':'尚无会谈推理结果';
+  const actor=last?.seat&&session?.board.people.find(p=>p.id===last.seat);
+  const actualSource=live?service(last)+(actor?' · '+actor.name:''):wasLocal?'仅本地处理':'尚无会谈推理结果';
   const actualTitle=live?(last.what?'最近调用 · '+last.what:'最近实际调用'):'最近实际调用';
+  const individual=!!seat;
+  const specific=individual&&roleOverride(session,seat);
+  const outside=session?.engine.provider!=='demo';
+  const roleOptions=session?.board.people.map(p=>{
+    const explicit=roleOverride(session,p.id),m=assigned(session,p.id);
+    return `<option value="${h(p.id)}" ${p.id===seat?'selected':''} ${outside?'':'disabled'}>${h(p.name||'未命名')} · ${h(p.title)}　${explicit?h(service(m)+' / '+m.model):'跟随默认'}</option>`
+  }).join('');
   let provider=current.provider, submitting=false;
   let catalogue=null, listTask=null, probeTask=null;
 
@@ -48,6 +56,12 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
       <button type="button" class="ms-close" aria-label="关闭设置" data-dismiss>${icon('close',19)}</button>
     </header>
     <div class="modbody ms-scroll">
+      ${session?`<div class="ms-scope">
+        <label for="ms-scope">应用于</label>
+        <select id="ms-scope" ${busy?'disabled':''}><option value="">会议默认 · ${outside?h(session.engine.model):'本地引导'}</option>${roleOptions}</select>
+        ${individual?`<button type="button" id="ms-inherit" ${specific?'':'disabled'}>${specific?'恢复跟随':'跟随默认'}</button>`:''}
+       </div>
+       <small class="ms-bound" id="ms-bound">${individual?'只更改本席。会议默认模型负责复盘及未单独指定的席位。':outside?'可在上方选择单个席位。使用同一型号，各席仍独立阅读与判断。':'先应用外部模型，再按席位分配。全场使用本地引导时不作独立推理。'}</small>`:''}
       <div class="ms-route">
         <div><span>${h(actualTitle)}</span><strong id="ms-actual">${h(actual)}</strong><small>${h(actualSource)}</small></div>
         ${icon('right',18)}
@@ -57,7 +71,7 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
       <fieldset id="ms-controls">
         <legend>服务商</legend>
         <div class="ms-options" role="radiogroup" aria-label="服务商">
-         ${providers.map(([key,text])=>`<button type="button" role="radio" data-provider="${key}" data-act="engine:${key}" ${key==='demo'&&active?'disabled title="本地引导仅限新会谈"':''}><i aria-hidden="true"></i>${text}</button>`).join('')}
+         ${providers.map(([key,text])=>`<button type="button" role="radio" data-provider="${key}" data-act="engine:${key}" ${key==='demo'&&(active||individual)?'disabled title="本地引导仅可作为会前整场设置"':''}><i aria-hidden="true"></i>${text}</button>`).join('')}
         </div>
         <div id="ms-form"></div>
       </fieldset>
@@ -80,7 +94,7 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     if(busy||submitting)throw Error('当前请求尚未结束。');
     const m=read();
     if(m.provider==='demo'){
-      if(active)throw Error('本地引导仅限新会谈。');
+      if(active||individual)throw Error('本地引导仅限整场会前设置。');
       return m;
     }
     if(looksLikeKey(m.model)||looksLikeKey(m.base))throw Error(keyWarning);
@@ -106,15 +120,16 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     byId('ms-target').textContent=external?(m.model||'请选择模型'):'本地引导';
     byId('ms-service').textContent=service(m)+(locked?' · 锁定上次快照':'');
     byId('ms-destination').dataset.pending=String(changed);
-    byId('ms-destination').textContent=changed?'待应用 · 下次请求':'下次请求';
+    byId('ms-destination').textContent=changed?'待应用 · '+(individual?'本席':'会议默认'):individual?'本席下次调用':session&&outside?'会议默认':'下次请求';
     byId('ms-impact').textContent=busy?'请求结束后可重新打开设置切换模型。':
-      !external?'本地引导仅用于浏览材料、核注与整理意见。':
+      !external?(outside&&session&&Object.keys(session.seatModels||{}).length?'选用本地引导将移除已分配的席位模型。':'本地引导仅用于浏览材料、核注与整理意见。'):
       draft?'可以先保存模型选择。配置好服务端凭证并授权后，才能发送会谈材料。':
+      individual?'每席保留本人的会前判断和会中记忆。只在本席参与时调用，变更后全场需重新授权。':
       active&&current.provider==='demo'?'保留发言稿、原页和会议记录。切换后，在你明确授权前不会发送会谈材料。':
       active?'切换保留发言稿、原页和会议记录。下一次推理使用新模型，失败时不会自动改用其他模型。':
       '选用模型不会发送会谈内容。实际调用后，这里会显示服务返回的模型 ID。';
     byId('ms-consent').textContent=!external?'仅在本地处理':draft?'尚未配置凭证':changed?'发送材料前须重新授权':granted?'本场外发已授权':'本场外发待授权';
-    byId('apply-engine').textContent=busy?'请求处理中':!changed?'完成':!external?'使用本地引导':draft?'保存选择':active?'确认切换':'选用模型';
+    byId('apply-engine').textContent=busy?'请求处理中':!changed?(individual&&!specific?'固定本席模型':'完成'):!external?'使用本地引导':draft?'保存选择':active?'确认切换':'选用模型';
     byId('apply-engine').disabled=busy||submitting||!!probeTask;
     if(external){
       const state=byId('ms-pair');
@@ -309,13 +324,14 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     if(dialog.open)dialog.close();
     dialog.remove();
   }
-  async function apply(){
+  async function apply(inherit=false){
     if(probeTask||submitting||busy)return;
     showError();
-    if(signature(read())===signature(current)){destroy();return}
-    const target=validate('select');
+    if(!inherit&&signature(read())===signature(current)&&(!individual||specific)){destroy();return}
+    const target=inherit?null:validate('select');
     submitting=true;
     byId('ms-controls').disabled=true;
+    if(byId('ms-scope'))byId('ms-scope').disabled=true;
     byId('apply-engine').disabled=true;
     try{
       await onApply(target);
@@ -323,12 +339,13 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     }catch(e){
       submitting=false;
       byId('ms-controls').disabled=false;
+      if(byId('ms-scope'))byId('ms-scope').disabled=false;
       showTarget();
       showError(e.message||'没有完成切换，请重试。');
     }
   }
   function switchTo(key){
-    if(provider===key||busy||submitting||(key==='demo'&&active))return;
+    if(provider===key||busy||submitting||(key==='demo'&&(active||individual)))return;
     renderProvider(key);
   }
   dialog.addEventListener('click',e=>{
@@ -341,6 +358,7 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     }
     if(!button||button.disabled)return;
     if(button.hasAttribute('data-dismiss'))return destroy();
+    if(button.id==='ms-inherit'&&specific)return apply(true).catch(e=>showError(e.message));
     if(button.dataset.provider)return switchTo(button.dataset.provider);
     const fn={'fetch-models':discover,probe,'apply-engine':apply}[button.id];
     if(fn)fn().catch(err=>showError(err.message));
@@ -375,6 +393,17 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
   });
   dialog.addEventListener('change',e=>{
     e.stopPropagation();
+    if(e.target.id==='ms-scope'&&!submitting){
+      const id=e.target.value;
+      if(id&&(!outside||!session.board.people.some(p=>p.id===id)))return;
+      if(signature(read())!==signature(current)){
+        e.target.value=seat;
+        return showError('当前模型尚未应用。请先应用或取消，再切换设置对象。')
+      }
+      destroy();
+      onScope(id);
+      return
+    }
     if(e.target.id==='api-alias')changeProfile(e.target);
     if(e.target.id==='model-list'&&e.target.value){
       showError();

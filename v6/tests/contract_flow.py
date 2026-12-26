@@ -238,7 +238,11 @@ class DispatchTests(unittest.TestCase):
         if kind == "probe":
             self.assertEqual(set(data), {"check"})
         if kind == "stakeholders":
-            self.assertEqual(set(data), {"pages", "goal", "topics", "discussion"})
+            expected = {"pages", "goal", "topics", "discussion"}
+            if getattr(self, "expected_purpose", ""):
+                self.assertEqual(data["purpose"], self.expected_purpose)
+                expected.add("purpose")
+            self.assertEqual(set(data), expected)
         self.calls.append(kind)
         self.traces.append(data)
         self.routes.append(target["provider"])

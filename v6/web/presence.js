@@ -1,5 +1,24 @@
 import {esc as h,levels,icon} from './ui.js';
 
+// A silent seat is neither agreeing nor declaring the topic irrelevant.
+export function seatIssue(result,z){
+ if(z?.issue!=='outside'||!result?.calls?.length)return '';
+ return result.calls.some(c=>c.seat===z.id&&c.kind==='reply')?'未表态':'未征询'
+}
+
+export const supportGuide='项目支持指对当前方案（含会中实质调整）的态度。愿意继续验证、认可原案和批准实施须分别判断。';
+export function supportBasis(s,id){
+ for(let i=s.turns.length-1;i>=0;i--){
+  const t=s.turns[i],before=(i?s.turns[i-1].result:s.opening).positions.find(v=>v.id===id);
+  const now=t.result.positions.find(v=>v.id===id);
+  if(!now||!before||now.support===before.support)continue;
+  const fixed=s.turns.findIndex(u=>u.result.judgment.resolves.includes(i+1));
+  const reason=t.result.memory?.[id]?.positionReason||now.reason;
+  return {seq:i+1,topic:t.prompt.topic,reason:fixed<0?reason:'原依据已在发言 '+(fixed+1)+' 中更正，待重议。'}
+ }
+ return null
+}
+
 // Support concerns the proposal. Trust concerns the consultant's statements.
 // Older meetings have no trust data, so never infer it from support.
 const labels=['信任受损','仍有疑虑','信任待定','初步信任','较为信任'];
@@ -14,17 +33,19 @@ export function movement(a,z){
 export function speakerLine(p,z,identity){
  return `<div class="speaker-info"><div><strong>${h(p.name)}</strong><span>${h(identity[1]||"")}</span></div>${z.cue?`<small class="speaker-cue">${h(z.cue)}</small>`:''}</div>`
 }
-export function inspectSeats(seats,board,positions,speaker,past,repliedTo){
+export function inspectSeats(seats,board,positions,speaker,past,repliedTo,current){
  const line=document.querySelector('#seatConcern');
  const changes=positions.filter(z=>moved(past.find(a=>a.id===z.id),z));
- const first=changes.find(z=>z.id===repliedTo)||changes.find(z=>z.id===speaker)||changes[0];
+ const first=changes.find(z=>z.support!==past.find(a=>a.id===z.id)?.support)||changes.find(z=>z.id===repliedTo)||changes.find(z=>z.id===speaker)||changes[0];
  const selected=first?.id||speaker;
  function show(id){
   const p=board.people.find(x=>x.id===id),z=positions.find(x=>x.id===id);
-  const changed=changes.includes(z);
-  const why=changed&&z.trust!==past.find(a=>a.id===id).trust?z.trustReason:'';
+  const prior=past.find(a=>a.id===id),memo=current?.memory?.[id];
+  const changed=changes.includes(z),shifted=prior&&z.support!==prior.support;
+  const old=memo&&!current?.calls?.some(c=>c.seat===id);
+  const why=shifted?(memo?.positionReason||z.reason):changed&&z.trust!==prior.trust?z.trustReason:'';
   const detail=why||z.reason||p.concerns;
-  const label=changed&&z.cue?z.cue:detail===p.concerns?'关切':'当前判断';
+  const label=shifted?'项目'+levels[prior.support+2]+' → '+levels[z.support+2]:old?'沿用判断':changed&&z.cue?z.cue:detail===p.concerns?'关切':'当前判断';
   line.dataset.act='person:'+id;
   line.title=[p.title,z.cue,detail].filter(Boolean).join(' · ');
   line.innerHTML=`<b>${h(p.name)} · ${h(label)}</b><span>${h(detail)}</span>${icon('next',13)}`

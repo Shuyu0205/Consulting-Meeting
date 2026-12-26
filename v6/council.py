@@ -21,7 +21,7 @@ def snapshot(ctx):
           evidence=j['evidence'],summary=u['summary'],positions=[{k:s[k] for k in ('id','support','trust','issue','reason')}for s in u['positions']]))
     return dict(turns=compact,meeting=prior(ctx),prompt={k:v for k,v in ctx['prompt'].items() if k!='track'} if ctx.get('prompt') else None)
 
-def arbitrate(ctx,raw,out):
+def arbitrate(ctx,raw,out,*,chair_id=None):
     from .policy import clean,check,grounded,outstanding
     prev=prior(ctx);j=out['judgment'];q=out['next'];chair=raw['chair']
     n=len(ctx['turns'])+bool(j)
@@ -66,9 +66,12 @@ def arbitrate(ctx,raw,out):
     blockers=[u['title'] for u in unsettled]+['发言 '+str(i)+' 的事实冲突未撤回' for i in wrong]
     intent=chair['choice']; mode='continue'
     reason=chair['rationale']
-    chair_id=ctx['board']['highest']
+    separate=chair_id is not None
+    if not separate:chair_id=ctx['board']['highest']
     if not chair_id:chair_id=next((s['id']for s in staff.values()if 'approve' in s['powers'].values()),q['speaker'])
     authorized=any(staff[chair_id]['powers'][u['topic']]=='approve' for u in book.values())
+    if separate:
+        authorized=bool(j and staff[chair_id]['powers'][ctx['prompt']['topic']]=='approve')
     supported=bool(j and out['decision']['code'] in ('local','advance'))
     limited=not blockers and authorized and supported and positions[chair_id]['issue']=='ready'
     # A justified no-go needs a material refusal, or a failed attempt at clarification.
@@ -77,7 +80,7 @@ def arbitrate(ctx,raw,out):
     missed=sum(u['missed'] for u in unsettled)
     if j and not ctx.get('respondingTo'):
         if intent=='limited' and limited and chair['statement']:mode='limited'
-        elif intent=='defer' and blockers and (stuck or missed>=2) and chair['statement']:mode='defer'
+        elif intent=='defer' and (not separate or authorized) and blockers and (stuck or missed>=2) and chair['statement']:mode='defer'
     target=chair['target'] if chair['target'] in book else ''
     if not target or (unsettled and book[target] not in unsettled):
         pool=unsettled or list(book.values())

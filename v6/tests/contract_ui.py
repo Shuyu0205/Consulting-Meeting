@@ -45,6 +45,11 @@ class InterfaceContract(unittest.TestCase):
         values = {"headers": {"X-Contra": request.headers.get("x-contra", "")}}
         if request.method == "POST":
             values["json"] = request.post_data_json
+            # Replay the old joint response schema on its original wire protocol.
+            # New independent calls have a separate contract and mock transport.
+            if request.url.endswith(("/respond","/minutes")):
+                for field in ("purpose","memory","seatModels"):
+                    values["json"].pop(field,None)
         res = self.server.client.request(request.method, urlsplit(request.url).path, **values)
         self.server.safe(res.text)
         headers = {k: v for k, v in res.headers.items() if k not in ("content-encoding", "content-length")}
@@ -91,6 +96,7 @@ class InterfaceContract(unittest.TestCase):
         self.assertEqual(self.server.calls, before)
 
     def propose(self, accept):
+        self.server.expected_purpose = "design"
         self.press("propose-table")
         self.el("#allow-table").check()
         self.request("stakeholders", lambda: self.press("confirm"))

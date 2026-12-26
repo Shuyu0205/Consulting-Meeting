@@ -98,3 +98,19 @@
   #settings-dialog #apply-engine{min-width:82px;padding-inline:11px}
 }
 @media(prefers-reduced-motion:reduce){#settings-dialog *{transition:none}}
+/* One profile editor. Pick its scope before choosing a service or model. */
+#settings-dialog .ms-scope{display:flex;align-items:center;gap:12px;min-width:0}
+#settings-dialog .ms-scope label{flex-shrink:0}
+#settings-dialog .ms-scope select{flex:1;height:37px;padding-block:5px;background-color:#fefefa;border-color:#aec8ba}
+#settings-dialog #ms-inherit{font-size:13px;color:var(--ms-accent);white-space:nowrap;padding:6px 2px}
+#settings-dialog #ms-inherit:disabled{color:var(--ms-muted);opacity:.9}
+#settings-dialog .ms-bound{margin:6px 0 12px}
+#settings-dialog #ms-inherit:hover:enabled{text-decoration:underline}
+@media(max-height:840px){
+ #settings-dialog .ms-scroll{padding-block:14px}
+ #settings-dialog .ms-route{padding:8px 12px}
+ #settings-dialog .ms-impact{margin:6px 0 11px}
+ #settings-dialog .ms-head,#settings-dialog .ms-foot{padding-block:11px}
+ #settings-dialog .ms-options{margin:6px 0 10px}
+ #settings-dialog .ms-bound{margin:4px 0 10px}
+}

@@ -24,6 +24,7 @@
 .pairline p,.verbatim,.logline p{white-space:pre-line}
 .pairline>b{font-size:13px;color:#50655d;font-weight:550}
 .views{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,254px),1fr));gap:17px}
+@media(min-width:730px){.views:has(>.perspective:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
 .perspective{border:1px solid var(--line);border-radius:11px;min-width:0;padding:18px 20px}
 .identity{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
 .identity>span:last-child{color:#586a62;font-size:13px}
@@ -78,3 +79,9 @@
  .recap-hero h1{text-wrap:balance}
  .recap-hero{padding-top:22px}
 }
+
+.reading-appendix{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.reading-appendix summary{font-size:13px;font-weight:550;line-height:1.65;color:var(--green);cursor:pointer}
+.reading-appendix .pairline{border-top:0;padding-top:0}
+.reading-appendix .pairline p{font-size:13px;line-height:1.65}
+.reading-appendix p.fine{font-size:12.5px;overflow-wrap:anywhere}

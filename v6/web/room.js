@@ -2,6 +2,7 @@
    inferred identities or facial analysis. Expression is a rendering of the seat's
    recorded assessment. Stance, trust, decision rights and influence stay separate. */
 import {esc as h, levels, power} from './ui.js';
+import {seatIssue} from './presence.js';
 
 const responseText={ready:'可接受',reserved:'保留意见',open:'待确认',outside:'未涉及'};
 const trustWords = ['明显受损', '仍有疑虑', '尚待观察', '初步建立', '较为稳固'];
@@ -373,8 +374,8 @@ function delta(before,after){
   return Number.isInteger(before)&&Number.isInteger(after)&&before!==after?(before<after?'↗':'↘'):'';
 }
 function seat(id,p,i,z,prior,focus,board,topic,animate,previous){
-  const opinion=previous?.positions.find(s=>s.id===p.id)?.issue;
-  const reaction=responseText[opinion];
+  const last=previous?.positions.find(s=>s.id===p.id),opinion=last?.issue;
+  const reaction=seatIssue(previous,last)||responseText[opinion];
   const response=reaction?'上轮「'+previous.title+'」'+reaction:'';
   const live=i===focus,mood=expression(z,live);
   const rights=p.powers?.[topic],weight=p.influence?.[topic]||1,chair=board.highest===p.id;

@@ -166,14 +166,21 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
             schema['properties']['judgment']={'$ref':'#/$defs/Judgment'}
         count=len(payload['board']['people'])
         schema['properties']['positions'].update(minItems=count,maxItems=count)
-    if kind=='review' and m.provider=='openai':
+    if kind in ('lead','reply','chair','preside') and m.provider=='openai':
+        # There is no way to amend another participant's item in this response.
+        keys=[u['key'] for u in payload['memory']['pending']]
+        schema['properties']['revisit']['enum']=['',*keys]
+        schema['properties']['findings']['maxItems']=len(keys)
+        if keys:schema['$defs']['Finding']['properties']['key']['enum']=keys
+    if kind in ('record','review') and m.provider=='openai':
         # The minutes contract is tied to THIS transcript, not all configured agenda items.
         topics=list(payload['reviewTurnIds'])
-        seats=[x['id'] for x in payload['board']['people']]
+        seats=[x['id'] for x in payload['board']['people']] if kind=='review' else []
         ns=[x['number']for x in payload['turns']]
         schema['$defs']['Review']['properties']['topic']['enum']=topics
-        schema['$defs']['Viewpoint']['properties']['id']['enum']=seats
+        if seats:schema['$defs']['Viewpoint']['properties']['id']['enum']=seats
         for name,total,label in [('Review',len(topics),'reviews'),('Viewpoint',len(seats),'viewpoints')]:
+            if not total:continue
             schema['properties'][label].update(minItems=total,maxItems=total)
             nums=schema['$defs'][name]['properties']['turns']
             nums.update(minItems=1,maxItems=len(ns))
@@ -183,7 +190,7 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
     if len(msg)>152000:
         raise HTTPException(413,'本次可见页文和会谈记录超过单次外部核验容量，已停止。请缩小方案范围。')
     base=m.base.rstrip('/')
-    cap={'probe':700,'opening':5500,'turn':6500,'review':9500,'agenda':4500,'stakeholders':9400}.get(kind,5000)
+    cap={'probe':700,'read':2600,'digest':1800,'reply':2800,'lead':3300,'chair':3500,'preside':3900,'record':4500,'opening':5500,'turn':6500,'review':9500,'agenda':4500,'stakeholders':9400}.get(kind,5000)
     if m.provider=='openai':
         url=base+'/responses'
         body=dict(model=m.model,store=False,instructions=instructions,input=msg,

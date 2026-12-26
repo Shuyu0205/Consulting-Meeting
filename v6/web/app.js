@@ -1,11 +1,11 @@
 import {openSettings} from './settings.js';
 import {room,roomPortrait,roomIdentity} from './room.js';
 import {pageWindow,inlinePages} from './pages.js';
-import {signature,service,lastUsed,actual,pending,useModel,rememberUse,permits,fields,allow,clearGrant,revoke} from './route.js';
+import {signature,service,lastUsed,actual,pending,useModel,rememberUse,permits,fields,allow,clearGrant,revoke,purposeTitle,roleOverride,assigned,seats,allTargets,seatLast,sameRoute,destinations} from './route.js';
 import {$,esc as h,icon as ic,btn as b,mini,pp,evimg,person,pad,power,labels,stance,chip,timeLabel,toast,modal,close,download,api,storage} from './ui.js';
 import {mountSandbox,presetBoard,planningBoard,validateBoard} from './sandbox.js';
 import {showReport,exportReport,historyLines,issueGrid,exportTranscript} from './recap.js';
-import {speakerLine,inspectSeats,trust,preview,moved,movement} from './presence.js';
+import {speakerLine,inspectSeats,trust,preview,moved,movement,seatIssue,supportGuide,supportBasis} from './presence.js';
 
 const root=$('#main'),dlg=$('#modal');
 const newId=()=>globalThis.crypto.randomUUID?.()||String(Date.now())+Math.random().toString(36).slice(2);
@@ -16,15 +16,20 @@ let counterDraft=null, tableProposal=null;
 let endAction=null;
 const who=id=>person(S.board,id), focus=id=>S.topics.find(t=>t.id===id),q=()=>S.pickup||S.current?.next;
 const boards=d=>d.scenario?.boards||(!d.synthetic?[planningBoard(),planningBoard(1)]:null);
-const fresh=d=>({id:newId(),saved:0,deck:d,discussion:d.topics.map(t=>t.id),goal:d.scenario?.goal||(d.synthetic?sampleGoal:'请审议首期范围、资源投入和正式移交的前提。'),topics:structuredClone(d.topics),
+const defaultPurpose=d=>d.scenario?'planning':d.expense||d.synthetic?'design':'planning';
+const depth=s=>s.purpose==='design'?'按方案核对设计取舍、业务例外和试行条件。':'先谈方向、价值与首年取舍，具体设计留待下一次。';
+const fresh=d=>({id:newId(),saved:0,deck:d,purpose:defaultPurpose(d),seatModels:{},discussion:d.topics.map(t=>t.id),goal:d.scenario?.goal||(d.synthetic?sampleGoal:'请审议首期范围、资源投入和正式移交的前提。'),topics:structuredClone(d.topics),
  board:structuredClone(boards(d)?.[0]||presetBoard()),notes:[],draft:'',turns:[],current:null,pickup:null,opening:null,engine:{...defaults},pinned:'',modelRecord:[],manual:'',switches:[],permissions:false,page:1,report:null,mode:'reply',hideHints:false,annotation:null,prepared:!!(d.expense||d.scenario),manualAgenda:!!(d.expense||d.scenario)});
 const remote=()=>S.engine.provider!=='demo',latest=()=>S.turns.at(-1),engineText=()=>remote()?(S.pinned||S.engine.model):'本地引导';
 const metaText=x=>x?.live?x.actual:'离线推演';
 const authorized=()=>permits(S);
 const cleanName=x=>String(x).replace(/[\\/:*?"<>|]/g,' ').trim().slice(0,64);
 let reader=null;
+const needsReading=()=>!!(remote()&&S.current&&!Object.keys(S.current.memory||{}).length);
 function context(){
- return {board:S.board,goal:S.goal,discussion:S.discussion||S.topics.map(t=>t.id),pages:S.deck.pages,topics:S.topics,notes:S.notes,turns:S.turns,intent:S.mode,respondingTo:!!S.pickup,prompt:q()||null,answer:'',engine:S.engine,deckSeal:S.deck.deckSeal,...fields(S),pinned:S.pinned}
+ // Keep one current memo per seat. Old copies and request metadata belong only in the local record.
+ const turns=S.turns.map(({result:{memory,calls,engine,...result},...turn})=>({...turn,result}));
+ return {handoff:needsReading(),purpose:S.purpose,seatModels:seats(S),memory:S.current?.memory||{},board:S.board,goal:S.goal,discussion:S.discussion||S.topics.map(t=>t.id),pages:S.deck.pages,topics:S.topics,notes:S.notes,turns,intent:S.mode,respondingTo:!!S.pickup,prompt:q()||null,answer:'',engine:S.engine,deckSeal:S.deck.deckSeal,...fields(S),pinned:S.pinned}
 }
 function refreshIndicators(){
  chrome();
@@ -34,13 +39,18 @@ function refreshIndicators(){
  if(notice)notice.textContent=noticeText()
 }
 function noticeText(){
- return remote()?(authorized()?'只授权本场材料及当前模型，可随时关闭。':'材料外发已关，选择参会人无需外发。'):'本地只作资料引导，不调用外部模型。'
+ return remote()?(authorized()?'仅授权本场材料和已确认的目标，可随时关闭。':'材料外发已关，选择参会人无需外发。'):'本地只作资料引导，不调用外部模型。'
 }
 function sendLabel(){
- return remote()?((authorized()?'发言给 ':'确认外发后发送给 ')+service(S.engine)+' / '+engineText()):'本地资料引导 · 不核验专业判断'
+ const n=Object.keys(seats(S)).length;
+ if(!remote())return '本地资料引导 · 不核验专业判断';
+ return (authorized()?'':'确认外发后 · ')+(n?'默认 ':'发言给 ')+service(S.engine)+' / '+engineText()+(n?' · '+n+' 席单设':'')
 }
 function targetLine(){
  const m=lastUsed(S);
+ const n=Object.keys(seats(S)).length;
+ if(n&&!m)return '默认 '+service(S.engine)+' / '+engineText()+' · '+n+' 席单设';
+ if(n&&m)return '最近 '+(m.seat?who(m.seat)?.name+' · ':'')+actual(m)+'　/　默认 '+service(S.engine)+' · '+engineText()+'，'+n+' 席单设';
  if(pending(S))return '上次 '+actual(m)+'　→　下次 '+service(S.engine)+' / '+engineText();
  if(m)return '实际 '+actual(m);
  return remote()?'待调用 '+service(S.engine)+' / '+engineText():'本地资料引导'
@@ -49,7 +59,7 @@ function modelControl(){
  const label=targetLine(),m=lastUsed(S);
  return b('settings',ic('settings',17)+'<span>模型设置</span>','modelbtn','id="model" title="'+h(label)+'" aria-haspopup="dialog"')+
    '<div class="engine-meta" id="modelState" title="'+h(label)+'" aria-live="polite"><i class="signal '+(m?.live&&!pending(S)?'active':'')+'"></i>'+
-   (pending(S)?'<span id="actualModel">上次 '+h(actual(m))+'</span><span id="nextModel">下次 '+h(service(S.engine)+' / '+engineText())+'</span>':'<span id="'+(m?'actualModel':'nextModel')+'">'+h(label)+'</span>')+'</div>'
+   (Object.keys(seats(S)).length&&m?'<span id="actualModel">最近 '+h((m.seat?who(m.seat)?.name+' · ':'')+actual(m))+'</span><span id="nextModel">默认 '+h(engineText())+' · '+Object.keys(seats(S)).length+' 席单设</span>':pending(S)?'<span id="actualModel">上次 '+h(actual(m))+'</span><span id="nextModel">下次 '+h(service(S.engine)+' / '+engineText())+'</span>':'<span id="'+(m?'actualModel':'nextModel')+'">'+h(label)+'</span>')+'</div>'
 }
 function permissionButton(){
  if(!remote())return '';
@@ -61,22 +71,48 @@ function chrome(){
  <button class="brand" data-act="home" aria-label="Consulting Meeting · 会前准备"><img src="/v6/mark.svg" alt=""><span>CONSULTING<br>MEETING</span></button>
  <nav aria-label="会谈阶段">${steps.map((s,i)=>b('step:'+i,s,'navitem',`${step===i?'aria-current="step"':''} ${(i===3&&!S.turns.length||i===2&&step===0&&!q())?'disabled':''}`)).join('')}</nav>
  <div class="tools">${permissionButton()}${modelControl()}${mini('library','history','我的会谈','id="library"')}${mini('save','save',S.current?'保存本场到当前浏览器':'保存会前草稿到当前浏览器')}</div></div>`;
- $('#bottom').innerHTML='<span>CONSULTING MEETING　6.3</span><span>'+h(targetLine())+'　·　模拟会谈，观点与立场不代表真实决定</span>';
+ $('#bottom').innerHTML='<span>CONSULTING MEETING　6.4</span><span>'+h(targetLine())+'　·　模拟会谈，观点与立场不代表真实决定</span>';
 }
-function settings(){
+function settings(seat=''){
  const session=S;
- openSettings({cap,scope:S.id,engine:{...S.engine},active:!!S.current,last:lastUsed(S),stage:step,pinned:S.pinned,busy:!!inFlight,authorized,onApply:async m=>{
+ const engine=seat?assigned(S,seat):S.engine,last=seat?seatLast(S,seat):lastUsed(S);
+ const pin=seat?(sameRoute(engine,last)?last.actual:''):S.pinned;
+ openSettings({cap,scope:S.id+'/'+seat,session,seat,onScope:settings,engine:{...engine},active:!!S.current,last,stage:step,pinned:pin,busy:!!inFlight,authorized,onApply:async m=>{
   if(inFlight||S!==session)throw Error('会谈状态已变化，请关闭后重新打开设置。');
-  if(signature(m)===signature(S.engine))return;
-  if(S.current&&m.provider==='demo')throw Error('不能将正在进行的外部会谈改为本地引导。');
+  const prior=seat?roleOverride(S,seat):S.engine;
+  if(m&&prior&&signature(m)===signature(prior))return;
+  if(S.current&&m?.provider==='demo')throw Error('不能将正在进行的外部会谈改为本地引导。');
   if(authorized()){
    try{await revoke()}catch{refreshIndicators();throw Error('没有收到撤销确认，本页已关闭外发。当前选择未变化，请检查服务状态。')}
   }else clearGrant();
-  if(!useModel(S,m))return;
+  if(!useModel(S,m,seat))return;
   tableProposal=null;dirty=true;
-  if(step===2)refreshIndicators();else render(false);
-  toast(remote()?'已指定 '+m.model+'。下一次发送前需单独授权。':'已选择本地引导。',4200)
+  if(step===2)refreshIndicators();
+  else if(step===1&&seat){
+   refreshIndicators();
+   const bar=$('.seat-choice');
+   if(bar)bar.outerHTML=choice(bar.dataset.seat)
+  }else render(false);
+  const message=seat?who(seat).name+' · '+(m?'已指定 '+m.model:'恢复跟随会议默认模型'):'已指定 '+m?.model;
+  toast(remote()?message+'。下一次发送前需确认授权。':'已选择本地引导。',4200)
  }})
+}
+function choice(id){
+ const m=assigned(S,id);
+ if(!remote())return '';
+ const label=(roleOverride(S,id)?'本席指定':'跟随默认')+' · '+service(m)+' / '+m.model;
+ return b('assign:'+id,ic('settings',15)+'<span>'+h(label)+'</span><b>更换</b>','seat-choice','data-seat="'+h(id)+'" title="'+h(label)+'"')
+}
+function changeBoard(board,reset=false){
+ const ids=new Set(board.people.map(p=>p.id)),drop=Object.keys(S.seatModels).filter(id=>reset||!ids.has(id));
+ const changed=drop.length||Object.keys(S.seatModels).some(id=>{
+  const next=board.people.find(p=>p.id===id);
+  return next?.name!==who(id)?.name||next?.title!==who(id)?.title
+ });
+ if(changed)leaveSession();
+ for(const id of drop)delete S.seatModels[id];
+ S.board=structuredClone(board);
+ if(changed)refreshIndicators()
 }
 async function togglePermission(){
  if(!authorized())return approveExternal(null);
@@ -91,27 +127,29 @@ function leaveSession(){
 }
 function approveExternal(then){
  if(!remote()||authorized())return then?.();
- const active=S, target=signature(S.engine);
+ const active=S, target=allTargets(S);
  endAction=async()=>{
   if(!$('#consent-send')?.checked){fail(Error('请先确认材料与会谈信息的使用权限。'));return}
-  if(active!==S||target!==signature(S.engine))return fail(Error('材料或模型已变化，请重新核对。'));
-  await work('在本地登记本场授权…',signal=>allow(S,signal,expire));
+  if(active!==S||target!==allTargets(S))return fail(Error('材料或模型已变化，请重新核对。'));
+  await work('在本地登记本场授权…',signal=>allow(S,signal,expire,cap.version!=='6.3'));
   if(!authorized())return;
   close();refreshIndicators();
   if(then)return then();
-  toast('已授权本场与所选模型。开启本身不调用模型。')
+  toast('已授权本场与列出的模型。开启本身不调用模型。')
  };
  dialogKey='confirm';
  const prior=S.turns.length||S.current;
- modal('本场材料外发',`<div class="target-box"><strong>${h(S.deck.name)}</strong><p>${S.deck.pages.length} 页　·　${h(service(S.engine))} / ${h(S.engine.model)}</p><small>${h(S.engine.base)}</small></div>
- ${pending(S)&&prior?'<p class="handover-alert">切换后，已有的发言、席位判断及尚未解决的顾虑也会发送给新模型。</p>':''}
- <p>推理时发送全部可见页文、会谈目标、沙盘、已提交的发言、核注和判断。原文件、页面图像、音频和未提交草稿留在本工作区。请先核对保密义务和个人信息。</p>
- <p class="fine">仅本场、此材料和所选模型，最长 4 小时。换模型、换材料或重新载入须重新确认。关闭只阻止后续外发。</p>
- <label class="check"><input type="checkbox" id="consent-send">我有权将本场材料和会谈信息发送到上述服务。</label>
+ modal('本场材料外发',`<div class="target-box"><strong>${h(S.deck.name)}</strong><p>${S.deck.pages.length} 页　·　${h(purposeTitle(S))}</p>
+ ${destinations(S).map(({model:m,main,names})=>`<div class="release-route"><b>${h(service(m))} / ${h(m.model)}</b>
+ <small>${h(m.base)}</small><p>${main?'复盘及所有未单设席位'+(names.length?'　·　':''):''}${h(names.join('、'))}</p></div>`).join('')}</div>
+ ${needsReading()?'<p class="handover-alert">先前会谈没有席位研读记录。继续发言或转场时，各席将先分别通读原文，再带入已有会谈事实。仅整理纪要不会代填席位意见。</p>':prior?'<p class="handover-alert">新模型会收到本场已提交的发言、会议事实和有关席位的记忆。</p>':''}
+ <p>开场时每席会按分配的模型独立阅读全部可见页文、汇报目标与相关档案。会中按议题发送相关页文、已提交发言、核注和判断。会前建议和复盘使用会议默认模型。</p>
+ <p class="fine">原始文件、图片、音频和未提交草稿留在本工作区。授权最长 4 小时。换模型、换材料或重新载入须重新确认。关闭只阻止后续外发。</p>
+ <label class="check"><input type="checkbox" id="consent-send">我有权将本场材料和会谈信息发送至以上全部目标。</label>
  <p class="fine">${then?'确认后将继续当前操作，可能产生费用。':'此操作只在本地登记授权，不调用外部服务。'}</p>
  <div class="endrow">${b('close','取消','secondary')}${b('confirm',then?'开启并继续':'仅开启授权','primary')}</div>`,'compact');
 }
-function remember(meta,what){rememberUse(S,meta,what)}
+function remember(meta,what,calls){rememberUse(S,meta,what,calls)}
 
 
 function render(scroll=true){
@@ -124,10 +162,10 @@ function render(scroll=true){
  document.title=['会前准备','参会沙盘','正式会议','你离场后'][step]+' · Consulting Meeting';
  root.innerHTML='';
  if(step===0)prep();
- else if(step===1){freeSand=mountSandbox(root,{boardPresets:boards(S.deck),board:structuredClone(S.board),topics:S.topics,discussion:S.discussion,goal:S.goal,onChange:board=>{
- S.board=structuredClone(board);dirty=true;
+ else if(step===1){freeSand=mountSandbox(root,{boardPresets:boards(S.deck),board:structuredClone(S.board),topics:S.topics,discussion:S.discussion,goal:purposeTitle(S)+'　·　'+S.goal,choice,onChange:(board,reset)=>{
+ changeBoard(board,reset);dirty=true;
  if(S.proposalBasis){S.proposalBasis.edited=true;const v=$('#team-tag');if(v)v.textContent='已手工调整 · 可复核最初建议'}},
- onBack:()=>go(0),onNext:async board=>{S.board=structuredClone(board);await enter()}});if(remote())offerTable()}
+ onBack:()=>go(0),onNext:async board=>{changeBoard(board);await enter()}});if(remote())offerTable()}
  else if(step===2)meeting();
  else showReport(root,S);
  if(scroll)scrollTo(0,0)
@@ -137,7 +175,7 @@ function go(idx){
  if(idx===3)return finish();
  if(idx<2 && S.current){
   const fork=()=>{leaveSession();
-   const {deck,goal,topics,board,engine,discussion,proposalBasis}=S;S={...fresh(deck),board,goal,topics,engine,discussion,proposalBasis,prepared:true,manualAgenda:true};showHelp=false;voiceMsg='';heard='';step=idx;dirty=false;render()
+   const {deck,goal,purpose,topics,board,engine,seatModels,discussion,proposalBasis}=S;S={...fresh(deck),board,goal,purpose,topics,engine,seatModels,discussion,proposalBasis,prepared:true,manualAgenda:true};showHelp=false;voiceMsg='';heard='';step=idx;dirty=false;render()
   };
   oldDialog=fork;
   confirmDialog('复用沙盘，另开讨论','新场将沿用材料、目标与沙盘。选“保存并另开”会把本场原页和发言留在当前浏览器。','保存并另开',async()=>{if(await save(false))fork()},
@@ -198,15 +236,26 @@ function prep(){
  <div class="prepgrid">
  <section id="source"><div id="deckview"></div><div class="dropzone" data-act="upload" role="button" tabindex="0">${ic('upload',19)}<div><b>拖入文件或选择自己的方案</b><small>PPTX 或 .contra 摘录　·　最多 180 页，40 MB</small></div></div></section>
  <section class="brief panel"><div class="between"><h2>会谈简报</h2><span class="brief-tag">${d.synthetic?'虚构示例':d.excerpts?'逐页摘录':'私有方案'} · ${d.pages.length} 页</span></div>
+ <div class="brief-position">
+ <label for="brief-level">汇报定位</label><div class="purpose-chooser"><select id="brief-level" aria-describedby="purpose-scope">
+ <option value="planning" ${S.purpose==='planning'?'selected':''}>规划方案汇报</option>
+ <option value="design" ${S.purpose==='design'?'selected':''}>详细设计汇报</option></select>${ic('down',16)}</div>
+ <span id="purpose-scope">${h(depth(S))}</span></div>
  <label for="goal">这次希望谈成什么？</label><textarea id="goal" rows="3" maxlength="420" placeholder="例如，先谈清哪部分适合交接，哪些决定仍需试点验证。">${h(S.goal)}</textarea>
  <div class="between brief-label"><b>讨论范围</b>${b('topics',ic('note',15)+'调整议题与页码','plain minor')}</div>
  <div class="topics">${S.topics.filter(t=>!S.discussion||S.discussion.includes(t.id)).map(t=>`<div>${b('page:'+t.refs[0],h(t.title),'topicname')}<span>${pp(t.refs)}</span></div>`).join('')}</div>
  ${remote()?b('agenda','用所选模型重新梳理议题 '+ic('right',15),'plain'):''}
  <p class="fine">${S.manualAgenda?'本场已指定议题和依据页，可手工调整。':!d.synthetic?'页码由本地文字匹配初选，请逐项核对。':'页码来自虚构案例，可按会议目标调整。'}${d.excerpts?'当前仅可核查文字摘录。':''}</p>
- <div class="briefend">${b('step:1','进入参会沙盘 '+ic('right',18),'primary wide','id="toSandbox"')}
+ <div class="briefend">${b('step:1','确认目标，进入参会沙盘 '+ic('right',18),'primary wide','id="toSandbox"')}
  <div class="privacy">${ic('lock',14)}<span id="releaseNote">${h(noticeText())}</span></div></div></section>
  </div>`;
  viewer();
+ $('#brief-level').onchange=e=>{
+  if(S.purpose===e.target.value)return;
+  leaveSession();
+  S.purpose=e.target.value;dirty=true;tableProposal=null;refreshIndicators();
+  $('#purpose-scope').textContent=depth(S)
+ };
  $('#goal').oninput=e=>{S.goal=e.target.value;S.prepared=!!S.manualAgenda;dirty=true};
  const host=$('#source');for(const name of ['dragenter','dragover','dragleave','drop'])host.addEventListener(name,e=>{
   e.preventDefault();host.classList.toggle('drag',name==='dragover'||name==='dragenter');
@@ -265,11 +314,11 @@ function openSandbox(){
 async function enter(){
  if(!S.goal.trim()){go(0);$('#goal')?.focus();toast('请先写下本次会谈目标。');return}
  const msg=validateBoard(S.board,S.topics);if(msg)return toast(msg);
- return approveExternal(()=>work('正在根据参会人的关切安排开场…',async signal=>{
+ return approveExternal(()=>work(remote()?S.board.people.length+' 位参会人正在分别通读方案，准备开场…':'正在打开原页，引导本地会谈…',async signal=>{
   const r=await api('respond',context(),signal);
   // Start from the same saved brief as often as necessary. A meeting never overwrites its brief.
   if(S.saved){S.id=newId();S.saved=0}
-  S.opening=r;S.current=r;S.page=r.next.refs[0];remember(r.engine,'会议开场');
+  S.opening=r;S.current=r;S.page=r.next.refs[0];remember(r.engine,'会议开场',r.calls);
   step=2;dirty=true;render();if(innerWidth<=925)focusRoom()
  }))
 }
@@ -372,11 +421,12 @@ function focusRoom(){
 function meeting(){
  const curr=S.current,ask=q(),p=who(ask.speaker),topic=focus(ask.topic);
  const past=(S.turns.at(S.manual?-1:-2)?.result||S.opening).positions;
- const previous=latest()?{positions:latest().result.positions,title:focus(latest().prompt.topic).title}:null;
+ const previous=latest()?{positions:latest().result.positions,calls:latest().result.calls,title:focus(latest().prompt.topic).title}:null;
  const animate=curr===latest()?.result&&!animated.has(curr);
  animated.add(curr);
  root.innerHTML=`<div class="meeting-head between"><div class="actions subject">
- ${b('agenda-list',h(topic.title)+ic('down',16),'subject-button','id="agenda"')}</div>
+ ${b('agenda-list',h(topic.title)+ic('down',16),'subject-button','id="agenda"')}
+ ${b('seat-records','<strong>'+h(S.purpose==='planning'?'规划':'详设')+'</strong><span>'+(remote()?'席位研读':'会谈目标')+'</span>'+ic('next',13),'intent-label','id="seat-records" aria-label="汇报定位与席位研读"')}</div>
  <div class="actions">${b('timeline',ic('history')+'会谈轨迹','plain','id="trail"')}${b('rights',ic('people')+'立场与权责','plain','id="rights"')}
  ${b('finish','结束并复盘 '+ic('right',16),ask.phase==='wrap'?'primary':'secondary','id="finish" '+(!S.turns.length?'disabled':''))}</div></div>
  <div id="status-msg" role="alert" hidden></div>
@@ -408,7 +458,7 @@ function meeting(){
  showPreview=preview(ask,p);viewer();controls();showPreview(S.draft);
  const seats=$('.seats');
  seats.onscroll=seatNavigation;focusSeat();
- inspectSeats(seats,S.board,curr.positions,p.id,past,latest()?.prompt.speaker);
+ inspectSeats(seats,S.board,curr.positions,p.id,past,latest()?.prompt.speaker,curr);
  $('#draft').oninput=e=>{S.draft=e.target.value;dirty=true;controls();showPreview(S.draft,e.isComposing)};
  $('#draft').oncompositionend=e=>showPreview(e.target.value);
  $('#draft').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}}
@@ -459,10 +509,10 @@ async function submit(){
  if(S.draft.length>3900)return toast('这段发言较长，请拆成两次提交。');
  if(remote()&&!authorized())return approveExternal(submit);
  const answer=S.draft.trim(),prompt=q();
- await work((remote()?engineText()+' · ':'')+'正在听取各方意见…',async signal=>{
+ await work(remote()?'相关席位正在核对依据、形成各自判断…':'正在整理发言…',async signal=>{
   const r=await api('respond',{...context(),answer},signal);
   S.turns.push({prompt,answer,mode:S.mode,result:r,manual:!!S.manual,respondingTo:!!S.pickup,when:Date.now()});S.pickup=null;
-  remember(r.engine,'发言核验与接话');S.current=r;S.page=r.next.refs[0];S.manual='';S.report=null;
+  remember(r.engine,'发言核验与接话',r.calls);S.current=r;S.page=r.next.refs[0];S.manual='';S.report=null;
   S.mode='reply';S.draft='';voiceMsg='';heard='';dirty=true;
   render(false);if(innerWidth<=925)focusRoom();
   if(S.turns.length>=30)toast('已到本场记录上限，可结束并复盘。')
@@ -472,7 +522,8 @@ function pick(i){
  const r=S.current.reactions[i];
  if(r&&latest()){
   const prev=latest().prompt;
-  S.pickup={speaker:r.id,topic:prev.topic,text:r.text,refs:prev.refs,basis:prev.basis||[],
+  const own=r.basis?.length?r.basis:null;
+  S.pickup={speaker:r.id,topic:prev.topic,text:r.text,refs:own?own.map(x=>x.p):prev.refs,basis:own||prev.basis||[],
     reason:'顾问主动接续 '+who(r.id).name+' 在上一次发言后的补充，尚未回应下一项提问。',
     hint:position(r.id).reason}
  }else S.pickup=null;
@@ -497,31 +548,69 @@ async function jump(id){
  await work('切换讨论事项…',async signal=>{
   const r=await api('respond',{...context(),manual:id},signal);
   S.switches.push({at:S.turns.length,before:q(),to:r.next,when:Date.now()});S.current=r;
-  S.pickup=null;S.page=r.next.refs[0];S.manual=id;S.report=null;remember(r.engine,'手动转场');dirty=true;render()
+  S.pickup=null;S.page=r.next.refs[0];S.manual=id;S.report=null;remember(r.engine,'手动转场',r.calls);dirty=true;render()
  })
+}
+function seatReading(p,listing=true){
+ const id=p.id,memory=S.current?.memory?.[id],brief=memory?.brief,change=supportBasis(S,id);
+ const calls=S.modelRecord.filter(c=>c.seat===id);
+ const last=calls.at(-1),origin=memory?.origin,refs=brief?.links||[];
+ const active=S.current?.calls?.some(c=>c.seat===id);
+ const next=assigned(S,id);
+ const changed=last&&!sameRoute(next,last);
+ const read=calls.filter(c=>['digest','read'].includes(c.kind)),pages=[...new Set(read.flatMap(c=>c.pages))];
+ const reply=calls.filter(c=>c.kind==='reply');
+ if(!brief&&!calls.length&&!remote())return '';
+ const proof=refs.map(r=>`<p class="read-proof">${pp([r.p],'zoom')}<span>${h(r.quote)}</span></p>`).join('');
+ const body=`${last||origin?`<div class="read-meta">${h(actual(last||origin))} · ${active?'本次独立参与':'本次沿用已有判断'}</div>`:''}
+ ${changed?`<div class="read-meta">下次本席参与　${h(service(next))} / ${h(next.model)}</div>`:''}
+ ${brief?`<p>${h(brief.thesis)}</p>
+ <p><b>最在意　</b>${h(brief.concern)}</p>
+ <p><b>改变判断的条件　</b>${h(brief.criterion)}</p>
+ ${proof}`:'<p class="fine">暂无独立研读记录。不会自动发送材料。</p>'}
+ ${change&&listing?`<p><b>立场变化 · 发言 ${change.seq}　</b>${h(change.reason)}</p>`:''}
+ ${memory?.thought&&memory.thought!==brief?.concern?`<p class="latest-heading">最近判断${memory.updated?' · 发言 '+memory.updated:''}</p><p>${h(memory.thought)}</p>`:''}
+ ${calls.length?`<details class="reading-history"><summary>${pages.length?'研读 '+pages.length+' 页　·　':''}会中判断 ${reply.length} 次</summary>${calls.map(c=>`<p>${h(c.what)} · ${h(({read:'研读',digest:'整理',reply:'回应'})[c.kind]||c.kind)} · ${h(actual(c))}</p><small>${h(c.pages.map(n=>'P'+n).join(' '))}</small>`).join('')}</details>`:''}
+ ${choice(id)}`;
+ if(!listing)return `<details class="reader-profile"><summary>本席研读与模型${last?'　·　'+h(last.actual):''}</summary>${body}</details>`;
+ return `<article class="seat-reading"><div class="between"><div>${actor(p)}<strong>${h(roomIdentity(p).join(' · '))}</strong></div>${b('person:'+id,'席位立场 '+ic('right',13),'plain minor')}</div>${body}</article>`
+}
+function seatRecords(){
+ dialogKey='readings';
+ modal(purposeTitle(S),`<div class="notice">${h(S.goal)}</div>
+ <div class="read-lead">${h(depth(S))}</div>
+ ${S.current?.memory&&Object.keys(S.current.memory).length?'<p class="fine">研读记录来自每席自己的调用。未参与本轮的席位保留先前判断。以下均为模拟。</p>':!remote()?'<p class="fine">本场使用本地引导，不调用外部模型，也不生成独立席位判断。</p>':''}
+ ${S.board.people.map(p=>seatReading(p)).join('')}`)
 }
 function profile(id){
  const p=who(id),pos=position(id),t=focus(q().topic),rels=S.board.relations.filter(x=>x.from===id||x.to===id);
  const recent=latest(),lastTopic=recent?.result===S.current?focus(recent.prompt.topic):null;
- const priorTitle=lastTopic&&lastTopic.id!==t.id?'刚才谈到「'+lastTopic.title+'」':'当前判断';
+ const cached=S.current?.memory?.[id],change=supportBasis(S,id);
+ const called=S.current?.calls?.some(c=>c.seat===id);
+ const priorTitle=cached&&!called?'沿用本席上次判断':lastTopic&&lastTopic.id!==t.id?'刚才谈到「'+lastTopic.title+'」':'当前判断';
  const support=p.support===pos.support?stance(pos.support):stance(p.support)+' → '+stance(pos.support);
  dialogKey='person';
- modal(roomIdentity(p).join('　·　'),`<div class="personIntro"><div>${actor(p)} 项目　${support}</div><span>${h(t.title)} · ${power[p.powers[t.id]]} · 影响力${['','参考','重要','关键'][p.influence[t.id]]}</span></div>
+ modal(roomIdentity(p).join('　·　'),`<div class="personIntro"><div>${actor(p)} 项目支持　${support}</div><span>${h(t.title)} · ${power[p.powers[t.id]]} · 影响力${['','参考','重要','关键'][p.influence[t.id]]}</span></div>
+ <p class="fine">${supportGuide}</p>
  <div class="notice"><b>${h(priorTitle)} · 模拟</b><p>${h(pos.reason)}</p>${pos.answerQuote?`<p>回应原话「${h(pos.answerQuote)}」</p>`:''}
+ ${change?`<p><b>立场变化 · 发言 ${change.seq} · ${power[p.powers[change.topic]]}　</b>${h(change.reason)}</p>`:''}
+ <p><b>授权边界　</b>${h(p.boundary||'未另列边界，以各项议题权限为准。')}</p>
  ${Number.isInteger(pos.trust)?`<p class="profile-trust"><b>对顾问的信任　${trust(pos)}</b>${pos.cue?'　·　'+h(pos.cue):''}</p>${pos.trustReason&&pos.trustReason!==pos.reason?`<p>${h(pos.trustReason)}</p>`:''}`:''}</div>
+ ${seatReading(p,false)}
  ${S.turns.length?'<h3>各议题最近的判断</h3>'+S.topics.map(o=>{
  const u=S.turns.findLast(v=>v.prompt.topic===o.id);
  if(!u)return '';
  const corrected=S.turns.findIndex(t=>t.result.judgment.resolves.includes(S.turns.indexOf(u)+1));
  if(corrected>=0)return `<div class="logline"><strong>${h(o.title)}</strong><p class="fine">发言 ${corrected+1} 已更正，待重议。</p></div>`;
  const z=u.result.positions.find(v=>v.id===id),issue={ready:'愿意推进',reserved:'有保留',open:'待确认',outside:'不涉此项'};
- return `<div class="logline"><div class="between"><strong>${h(o.title)}</strong><span>${issue[z.issue]||'未单列'}　·　${power[p.powers[o.id]]}</span></div>${z.reason===pos.reason?'':`<p class="fine">${h(z.reason)}</p>`}</div>`
+ return `<div class="logline"><div class="between"><strong>${h(o.title)}</strong><span>${seatIssue(u.result,z)||issue[z.issue]||'未单列'}　·　${power[p.powers[o.id]]}</span></div>${z.reason===pos.reason?'':`<p class="fine">${h(z.reason)}</p>`}</div>`
  }).join(''):''}
- <dl class="rows">${[['专业背景',p.background],['项目利益',p.interests],['主要顾虑',p.concerns],['权责边界',p.boundary],['议题',p.focus.map(x=>focus(x).title).join('、')],['关系',rels.map(r=>who(r.from).name+' → '+who(r.to).name+' · '+r.type+' '+r.note).join('\n')]].map(([k,v])=>`<dt>${k}</dt><dd>${h(v)||'未设置'}</dd>`).join('')}</dl>
+ <dl class="rows">${[['专业背景',p.background],['项目利益',p.interests],['主要顾虑',p.concerns],['议题',p.focus.map(x=>focus(x).title).join('、')],['关系',rels.map(r=>who(r.from).name+' → '+who(r.to).name+' · '+r.type+' '+r.note).join('\n')]].map(([k,v])=>`<dt>${k}</dt><dd>${h(v)||'未设置'}</dd>`).join('')}</dl>
  <h3>项目支持与信任变化</h3>${S.turns.map((u,i)=>{
  const a=(i?S.turns[i-1].result:S.opening).positions.find(o=>o.id===id),v=u.result.positions.find(o=>o.id===id);
  const correction=S.turns.findIndex(t=>t.result.judgment.resolves.includes(i+1));
- return moved(a,v)?`<div class="logline"><small>发言 ${i+1}　${movement(a,v)}${correction>=0?' · 已更正，见发言 '+(correction+1):''}</small><p>${h(v.reason)}</p>${a.trust!==v.trust&&v.trustReason&&v.trustReason!==v.reason?`<p class="fine">${h(v.trustReason)}</p>`:''}</div>`:''
+ const rationale=(a.support!==v.support&&u.result.memory?.[id]?.positionReason)||v.reason;
+ return moved(a,v)?`<div class="logline"><small>发言 ${i+1}　${movement(a,v)}${correction>=0?' · 已更正，见发言 '+(correction+1):''}</small><p>${h(rationale)}</p>${a.trust!==v.trust&&v.trustReason&&v.trustReason!==rationale?`<p class="fine">${h(v.trustReason)}</p>`:''}</div>`:''
  }).join('')||'<p class="muted">尚无变化。</p>'}
  ${step===2?b('ask-person:'+p.id,'请'+h(p.name)+'补充看法','secondary')+'<p class="fine">只在草稿中添加称呼。请写好想澄清的事，再由你发言。</p>':''}`)
 }
@@ -566,7 +655,7 @@ async function finish(){
  if(S.report){step=3;render();return}
  if(remote()&&!authorized())return approveExternal(finish);
  await work('整理本场的决定、保留与核注…',async signal=>{
-  const x=await api('minutes',context(),signal);remember(x.engine,'离场复盘');S.report=x;step=3;render();dirty=true
+  const x=await api('minutes',context(),signal);remember(x.engine,'离场复盘',x.calls);S.report=x;step=3;render();dirty=true
  })
 }
 
@@ -619,7 +708,7 @@ async function action(code,el){
  case 'close':close();break;
  case 'home':if(step===0)return;return go(0);
  case 'new':return guardChange(()=>{close();return work('载入默认方案…',boot)});
- case 'load':return guardChange(async()=>{const copy=await storage('get',x);if(!copy)throw Error('记录已移除。');leaveSession();S=copy;S.modelRecord??=[];tableProposal=null;S.permissions=false;showHelp=false;noteDraft=null;step=S.report?3:S.current?2:S.stage===1?1:0;dirty=false;voiceMsg='';heard='';render()});
+ case 'load':return guardChange(async()=>{const copy=await storage('get',x);if(!copy)throw Error('记录已移除。');leaveSession();S=copy;S.modelRecord??=[];S.seatModels??={};S.purpose??=defaultPurpose(S.deck);tableProposal=null;S.permissions=false;showHelp=false;noteDraft=null;step=S.report?3:S.current?2:S.stage===1?1:0;dirty=false;voiceMsg='';heard='';render()});
  case 'erase':confirmDialog('删除本机保存的会谈','此操作无法撤销，当前已打开的会谈仍保留在内存中。','删除',async()=>{await storage('delete',x);if(S.id===x){S.saved=0;dirty=true}return library()});break;
  case 'abandon':close();return oldDialog();
  case 'library':return library();
@@ -629,7 +718,13 @@ async function action(code,el){
  case 'sample-download':{const a=document.createElement('a');a.href='/v6/example.pptx';a.download='BX-0726.pptx';a.click();break}
  case 'sample':return upload();
  case 'upload':$('#file').click();break;
- case 'settings':cap=await api('status');if(!inFlight&&!$('#settings-dialog')&&!dlg.open)settings();break;
+ case 'assign':case 'settings':{
+  if(dlg.open&&a==='assign')close();
+  const before=S;
+  cap=await api('status');
+  if(before===S&&!inFlight&&!$('#settings-dialog')&&!dlg.open)settings(a==='assign'&&remote()&&who(x)?x:'');
+  break
+ }
  case 'permission':return togglePermission();
  case 'focus-room':return focusRoom();
  case 'step-page':return setPage(S.page+n);
@@ -660,6 +755,7 @@ async function action(code,el){
   const seats=$('.seats');
   seats.scrollBy({left:Math.max(100,seats.clientWidth-106)*(a==='next-seat'?1:-1),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});break
  }
+ case 'seat-records':seatRecords();break;
  case 'person':profile(x);break;
  case 'ask-person':{
   const lead='请教'+who(x).name+'，';
@@ -767,7 +863,7 @@ function reviewTable(data,accept){
 }
 function acceptTable(){
  if(!tableProposal||step!==1||dialogKey!=='team')return;
- S.board=structuredClone(tableProposal.board);
+ changeBoard(tableProposal.board,true);
  S.proposalBasis=structuredClone(tableProposal);
  tableProposal=null;dirty=true;render();
  toast('已采用建议。请逐项核对批准权与专业把关人。')
