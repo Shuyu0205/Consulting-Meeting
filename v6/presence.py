@@ -32,6 +32,9 @@ def annotate(ctx,positions,j,remote):
             if repeated:
                 why='沿用上次判断，未增加新依据'
                 cue='等你补充' if lead else '继续听'
+        elif remote and row.get('issue')=='outside':
+            row['support']=last['support']
+            signal='unchanged'
         elif j['kind']=='correction' and j['resolves']:
             # Undo only the actual loss on each withdrawn statement. This
             # preserves intervening reservations and works across agenda items.

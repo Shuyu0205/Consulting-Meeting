@@ -108,3 +108,38 @@ export function pageWindow(host,{deck,number,live,ask,noteCount,pageChanged}){
   close(){cleaned=true;area.onscroll=null;clearTimeout(idle);observer.disconnect();cancelAnimationFrame(resizeFrame)}
  }
 }
+
+// A line is addressable only if it occurs once on the visible page. Neither
+// geometry guesses nor OCR text confer a source row.
+export function cellAddress(deck,e){
+ const p=deck?.pages?.[e.p-1];
+ if(!p?.text||p.kind!=='text'||!p.tables?.length)return '';
+ const chars=Array.from(p.text),clean=t=>t.normalize('NFKC').replace(/\s/g,'');
+ const target=clean(e.quote),body=clean(p.text);
+ if(!target||!body.includes(target)||body.indexOf(target)!==body.lastIndexOf(target))return '';
+ for(const t of p.tables){
+  const words=chars.slice(t.start).join('').split(' · ',t.rows*t.columns);
+  if(words.length!==t.rows*t.columns)continue;
+  const part=clean(words.join(' · ')),i=part.indexOf(target);
+  if(i<0)continue;
+  let index=0,match=[];
+  words.forEach((word,k)=>{
+   const end=index+clean(word).length;
+   if(index<i+target.length&&end>i)match.push(k);
+   index=end+1;
+  });
+  if(!match.length)continue;
+  const first=match[0],r=Math.floor(first/t.columns);
+  if(!r||Math.floor(match.at(-1)/t.columns)!==r)continue;
+  const header=[...new Set(match.map(n=>n%t.columns).filter(Boolean).map(n=>words[n]))].join('、');
+  return '第 '+(r+1)+' 行 · '+words[r*t.columns]+(header?' / '+header:'')
+ }
+ return ''
+}
+export function originLine(q){
+ const a=q?.premise;
+ const route={check:'原页复核后调整',mandate:'按本场授权收口'}[q?.basisMethod]||'';
+ if(!a)return route;
+ const type={material:'方案依据',position:'本席主张',advisor:'顾问主张 · 发言 '+a.turn,hypothesis:'待验证的假设'};
+ return (route?route+' · ':'')+(type[a.origin]||'前提待核')+'　'+(a.origin==='advisor'?'“'+a.excerpt+'”':a.premise)
+}

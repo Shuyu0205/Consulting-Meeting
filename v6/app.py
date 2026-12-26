@@ -1,4 +1,4 @@
-"""Consulting Meeting 6.4, single-user service. Run as v6.app:app from source root."""
+"""Consulting Meeting 6.5, single-user service. Run as v6.app:app from source root."""
 import asyncio, hashlib, json, re
 from pathlib import Path
 from functools import lru_cache
@@ -53,7 +53,7 @@ def read_deck(data,filename,builtin=False):
         if type(e)==ValueError and re.search('[一-龥]',str(e)):msg=str(e)[:140]
         raise HTTPException(422,msg) from None
     source=digest(data)
-    body=[{k:p[k] for k in ['p','text','kind','title']}for p in pages]
+    body=[{k:p[k] for k in ['p','text','kind','title','tables'] if k in p} for p in pages]
     return {'name':NAME if builtin else Path(filename).stem[:100],
             'pages':body,'images':images,'topics':make_topics(pages,builtin),'deckSeal':source,
             'expense':builtin,'synthetic':builtin,'excerpts':ext=='contra','authorized':False,
@@ -85,7 +85,7 @@ async def guard(req:Request,call_next):
     try:response=await call_next(req)
     except Exception:
         response=JSONResponse({'detail':'会谈未能完成本次处理。已保留当前内容，请检查材料和服务状态。'},500)
-    response.headers.update({**HEAD,'X-Contra-Interface':'6.4','Content-Security-Policy':CSP})
+    response.headers.update({**HEAD,'X-Contra-Interface':'6.5','Content-Security-Policy':CSP})
     return response
 
 @api.api_route('/',methods=['GET','HEAD'])
@@ -105,7 +105,7 @@ def voice():return FileResponse(WEB/'voice.js',media_type='text/javascript')
 
 @api.get('/v6-api/status')
 def status():
-    return dict(version='6.4',providers=provider.profiles(),speech=speech.available(),default=provider.DEFAULT,
+    return dict(version='6.5',providers=provider.profiles(),speech=speech.available(),default=provider.DEFAULT,
                 legacy=False,automaticFallback=False)
 
 @api.get('/v6-api/example')
@@ -141,11 +141,12 @@ def compare(req:Comparison):
     ctx=req.ctx.model_dump(by_alias=True)
     board=req.board.model_dump(by_alias=True)
     if [p['id']for p in board['people']]!=[p['id'] for p in ctx['board']['people']]:raise HTTPException(422,'对照只可调整原席位权限。')
+    from . import mandate
     out={}
     for i,t in enumerate(ctx['turns']):
         k=t['prompt']['topic'];res=t['result']
         args=(ctx['turns'][:i],k,res['positions'],res['judgment'])
-        out[k]=dict(turn=i+1,before=policy.apply_decision(ctx['board'],*args),after=policy.apply_decision(board,*args))
+        out[k]=dict(turn=i+1,before=res['decision'],after=mandate.compare(ctx,i,board,policy.apply_decision(board,*args)))
     return out
 
 @api.post('/v6-api/permission')

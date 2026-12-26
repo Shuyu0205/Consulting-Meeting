@@ -37,7 +37,9 @@ def outstanding(turns):
     for i,t in enumerate(turns,1):
         j=t['result']['judgment']
         for n in j['resolves']:errors.pop(n,None)
-        if j['kind']=='conflict':errors[i]=t['prompt']['topic']
+        if (j['kind']=='conflict' or j['kind']=='pending' and
+            any(c['status']=='unsupported' for c in t['result'].get('claims',[]))):
+            errors[i]=t['prompt']['topic']
     return errors
 
 def apply_decision(board,turns,topic,pos,j):
@@ -116,10 +118,22 @@ async def act(ctx,model):
     else:
         from .deliberate import simulate
         r,meta=simulate(ctx),provider.metadata(model)
+    # The local demonstration shares the factual safeguards, not the
+    # authority of independently called seats. It cannot grant a live vote.
+    proof=None
+    if ctx.get('purpose') and not provider.external(model):
+        from .grounding import Grounding
+        proof=Grounding(ctx,{p['p']:p for p in ctx['pages'] if p['kind']=='text'})
+        proof.offline(r)
     out=check_result(ctx,r,provider.external(model))
     annotate(ctx,out['positions'],out['judgment'],provider.external(model))
     if provider.external(model):
         arbitrate(ctx,r,out)
+    if proof:
+        from . import mandate
+        mandate.finalize(ctx,out,conflict=proof.blocked)
+        out['claims']=proof.claims
+        out['next']['basisMethod']='local'
     return {**out,'engine':meta}
 
 async def agenda(ctx,model):

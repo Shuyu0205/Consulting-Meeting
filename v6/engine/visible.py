@@ -22,7 +22,7 @@ def xmlroot(z,name):
     return readxml(z.read(name))
 def attr(n,k,fallback=0):return float(n.get(k,fallback))
 def identity(pt):return pt
-def extract_page(tree,w,h,idx):
+def extract_page(tree,w,h,idx,grids=None):
     """Use page coordinates even when content is inside a scaled or rotated group."""
     items=[]; excluded=collections.Counter(); trimmed=False
     def walk(node,project=identity):
@@ -64,6 +64,8 @@ def extract_page(tree,w,h,idx):
         if tp=='grpSp':
             for n in node:walk(n,new)
             return
+        start=len(items)
+        table=node.find('.//{*}tbl') if tp=='graphicFrame' else None
         for p in node.iter('{*}p'):
             words=[]
             for r in p:
@@ -74,6 +76,19 @@ def extract_page(tree,w,h,idx):
                 words.extend(n.text or '' for n in r.iter('{*}t'))
             line=clean(''.join(words))
             if line and norm(line) and line!=str(idx):items.append(line)
+        if grids is not None and table is not None:
+            # Store offsets, never a second copy of the source text. Merged,
+            # partial, hidden and multi-paragraph cells cannot safely be
+            # mapped by a rectangular span. Leave those as plain evidence.
+            rows=table.findall('./{*}tr')
+            count=len(table.findall('./{*}tblGrid/{*}gridCol'))
+            cells=[r.findall('./{*}tc') for r in rows]
+            if (count>=2 and len(rows)>=2 and len(items)-start==count*len(rows)
+                    and not any(' · ' in item for item in items[start:])
+                    and all(len(row)==count and all(len(c.findall('./{*}txBody/{*}p'))==1 and
+                        not {'rowSpan','gridSpan','hMerge','vMerge'} & set(c.attrib)
+                        for c in row) for row in cells)):
+                grids.append((start,len(rows),count))
     spt=tree.find('.//{*}spTree')
     if spt is not None:
         for n in spt:walk(n)
@@ -95,8 +110,9 @@ def sanitize(data,folder):
         for i,f in enumerate(order,1):
             doc=xmlroot(z,f)
             if doc.get('show') in ('false','0'):
-                sources.append(([],{'slide':1}));continue
-            sources.append(extract_page(doc,w,h,i))
+                sources.append(([],{'slide':1},[]));continue
+            grids=[]
+            sources.append((*extract_page(doc,w,h,i,grids),grids))
         # Render a temporary copy without remote resources, OLE, VBA, embedded attachments or notes.
         dest=folder/'source.pptx'
         with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as cleaned:
@@ -206,7 +222,7 @@ def load(data,ext='pptx',pictures=True):
         with _RENDER,pdf.PdfDocument(path) as doc:
             if len(doc)!=len(items):raise ValueError('页码与放映顺序无法一一对应，请删除隐藏页后重试。')
             pages=[];thumbs=[];todo={}
-            for i,(lines,out) in enumerate(items):
+            for i,(lines,out,grids) in enumerate(items):
                 img=None
                 if out.get('slide'):
                     pages.append({'p':i+1,'text':'','kind':'hidden','excluded':out})
@@ -214,6 +230,14 @@ def load(data,ext='pptx',pictures=True):
                 page=doc[i]
                 text=match_visible(lines,visible_layer(page,out),out)
                 pages.append({'p':i+1,'text':text,'kind':'text' if text else 'none','excluded':out})
+                if grids:
+                    spans=[]
+                    for start,n,m in grids:
+                        visible=' · '.join(lines[start:start+n*m])
+                        at=text.find(visible)
+                        if at>=0 and text.find(visible,at+1)<0:
+                            spans.append(dict(start=at,rows=n,columns=m))
+                    if spans:pages[-1]['tables']=spans[:20]
                 need=len(text)<30 and len(todo)<16 and has_picture(page)
                 if pictures or need:img=bitmap(page,1240 if need else (950 if len(items)>70 else 1160))
                 if need:todo[i]=img
@@ -223,7 +247,7 @@ def load(data,ext='pptx',pictures=True):
             with ThreadPoolExecutor(2) as pool:
                 for i,txt in zip(todo,pool.map(deck.ocr,todo.values())):
                     if len(txt)>max(20,len(pages[i]['text'])+10):
-                        pages[i].update(kind='ocr',text=txt[:4500])
+                        pages[i].update(kind='ocr',text=txt[:4500],tables=[])
         if sum(len(p['text']) for p in pages)<20:raise ValueError('有效文字太少。请使用含可编辑文字的演示文稿。')
         return pages,thumbs
 def getslides(data,ext='pptx'):return load(data,ext,False)[0]

@@ -153,6 +153,13 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
     secret=bind(m)
     started=time.monotonic()
     schema=schema_of(cls)
+    if kind in ('digest','read','lead','reply','chair','preside') and m.provider=='openai':
+        schema['properties']['links'].update(minItems=1,maxItems=6)
+        if 'asideLinks' in schema['properties']:
+            schema['properties']['asideLinks']['maxItems']=3
+        for name in ('Judgment','Objection'):
+            if name in schema.get('$defs',{}):
+                schema['$defs'][name]['properties']['evidence']['maxItems']=6
     if kind in ('turn','opening'):
         # A seat can abstain for lack of jurisdiction, but an unassessed
         # opening stance is not a valid assessment after the advisor speaks.
@@ -168,6 +175,12 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
         schema['properties']['positions'].update(minItems=count,maxItems=count)
     if kind in ('lead','reply','chair','preside') and m.provider=='openai':
         # There is no way to amend another participant's item in this response.
+        settled=[u['key']for u in payload['memory'].get('settled',[])]
+        if 'reconsider' in schema['properties']:
+            if not settled:
+                schema['properties']['reconsider']={'type':'null'}
+            else:
+                schema['$defs']['Reconsider']['properties']['key']['enum']=settled
         keys=[u['key'] for u in payload['memory']['pending']]
         schema['properties']['revisit']['enum']=['',*keys]
         schema['properties']['findings']['maxItems']=len(keys)

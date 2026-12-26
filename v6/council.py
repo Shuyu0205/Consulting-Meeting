@@ -35,6 +35,13 @@ def arbitrate(ctx,raw,out,*,chair_id=None):
         check(len(book)<24,'本场顾虑过多，请先整理共识')
         book[u['key']]=Tracked.model_validate(u).model_dump()
     check(book,'缺少影响本次决定的顾虑')
+    # Settled matters are read-only except after a separately verified change
+    # by the owner. Prior snapshots remain intact in the turn transcript.
+    for change in raw.get('reopened',[]):
+        previous=book[change['key']]
+        check(previous['owner']==change['owner'] and previous['state'] in ('answered','bounded')
+              and previous['turn']==change['previousTurn'],'重开事项与此前共识不符')
+        previous.update(state='open',turn=n,why=change['why'],quote=change['quote'],missed=0)
     led=prev.get('target')
     asked=book.get(led) if j and not ctx.get('respondingTo') else None
     if asked:

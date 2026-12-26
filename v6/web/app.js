@@ -1,6 +1,6 @@
 import {openSettings} from './settings.js';
 import {room,roomPortrait,roomIdentity} from './room.js';
-import {pageWindow,inlinePages} from './pages.js';
+import {pageWindow,inlinePages,cellAddress,originLine} from './pages.js';
 import {signature,service,lastUsed,actual,pending,useModel,rememberUse,permits,fields,allow,clearGrant,revoke,purposeTitle,roleOverride,assigned,seats,allTargets,seatLast,sameRoute,destinations} from './route.js';
 import {$,esc as h,icon as ic,btn as b,mini,pp,evimg,person,pad,power,labels,stance,chip,timeLabel,toast,modal,close,download,api,storage} from './ui.js';
 import {mountSandbox,presetBoard,planningBoard,validateBoard} from './sandbox.js';
@@ -71,7 +71,7 @@ function chrome(){
  <button class="brand" data-act="home" aria-label="Consulting Meeting · 会前准备"><img src="/v6/mark.svg" alt=""><span>CONSULTING<br>MEETING</span></button>
  <nav aria-label="会谈阶段">${steps.map((s,i)=>b('step:'+i,s,'navitem',`${step===i?'aria-current="step"':''} ${(i===3&&!S.turns.length||i===2&&step===0&&!q())?'disabled':''}`)).join('')}</nav>
  <div class="tools">${permissionButton()}${modelControl()}${mini('library','history','我的会谈','id="library"')}${mini('save','save',S.current?'保存本场到当前浏览器':'保存会前草稿到当前浏览器')}</div></div>`;
- $('#bottom').innerHTML='<span>CONSULTING MEETING　6.4</span><span>'+h(targetLine())+'　·　模拟会谈，观点与立场不代表真实决定</span>';
+ $('#bottom').innerHTML='<span>CONSULTING MEETING　6.5</span><span>'+h(targetLine())+'　·　模拟会谈，观点与立场不代表真实决定</span>';
 }
 function settings(seat=''){
  const session=S;
@@ -349,7 +349,7 @@ function noteModal(hold=false){
  <div class="bigpaper">${evimg(d,n)||`<p>${h(d.pages[n-1].text||'隐藏页')}</p>`}</div>${strip(n,'doc')}
  <details><summary>本页可核查文字</summary><p class="visibleText">${h(d.pages[n-1].text)}</p></details></div>
  <div class="annotation"><b>${h(who(q().speaker).name)} · ${h(who(q().speaker).title)}</b><p>${h(q().text)}</p>
- <div class="actions">引用 ${pp(q().refs,'doc')}</div>${(q().basis||[]).filter(a=>a.p===n).map(a=>`<blockquote>所据原文　${h(a.quote)}</blockquote>`).join('')}
+ ${originLine(q())?`<p class="fine">${h(originLine(q()))}</p>`:''}<div class="actions">引用 ${pp(q().refs,'doc')}</div>${(q().basis||[]).filter(a=>a.p===n).map(a=>`<blockquote>${h(cellAddress(d,a)||"所据原文")}　${h(a.quote)}</blockquote>`).join('')}
  ${noteDraft.opened?.length>1?`<div class="fine notes-opened">核对时查看过 ${pp(noteDraft.opened,'doc')} ${b('keep-main','仅保留记录页','plain minor')}</div>`:''}
  <label>记录于 P${noteDraft.p} ${n!==noteDraft.p?b('rebind','改记在 P'+n,'plain minor'):''}</label>
  <select id="intent">${['更正前提','保留意见','待澄清','暂时搁置'].map(t=>`<option ${t===noteDraft.intent?'selected':''}>${t}</option>`).join('')}</select>
@@ -523,7 +523,7 @@ function pick(i){
  if(r&&latest()){
   const prev=latest().prompt;
   const own=r.basis?.length?r.basis:null;
-  S.pickup={speaker:r.id,topic:prev.topic,text:r.text,refs:own?own.map(x=>x.p):prev.refs,basis:own||prev.basis||[],
+  S.pickup={speaker:r.id,topic:prev.topic,text:r.text,refs:own?[...new Set(own.map(x=>x.p))]:prev.refs,basis:own||prev.basis||[],
     reason:'顾问主动接续 '+who(r.id).name+' 在上一次发言后的补充，尚未回应下一项提问。',
     hint:position(r.id).reason}
  }else S.pickup=null;

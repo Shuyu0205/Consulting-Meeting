@@ -54,7 +54,14 @@ class Board(Shape):
             if not (link.from_!=link.to and {link.from_,link.to}<=names):raise ValueError("invalid meeting structure")
         return self
 
+class TableSpan(Shape):
+    start:int=Field(ge=0,le=9000)
+    rows:int=Field(ge=2,le=1500)
+    columns:int=Field(ge=2,le=1500)
+
+
 class Page(Shape):
+    tables:list[TableSpan]=Field(default_factory=list,max_length=20)
     p:PageNo
     text:str=Field(max_length=9000)
     title:str=Field(default='',max_length=160)
@@ -155,7 +162,35 @@ class Record(Shape):
     label:Text
     proposed:Text=''
 
+class Provenance(Shape):
+    origin:Literal['material','advisor','position','hypothesis']
+    premise:Text
+    turn:int
+    excerpt:Text
+
+
+class Claim(Shape):
+    source:Text
+    key:Text
+    status:Text
+    claim:Text
+    note:Text
+    evidence:list[Quote]=Field(max_length=6)
+
+
+class Changed(Shape):
+    key:Key
+    owner:Key
+    previousTurn:int
+    before:Text
+    quote:Text
+    why:Text
+    cause:Text
+
+
 class RecordedPrompt(Prompt):
+    basisMethod:Literal['','seat','check','mandate','local']=''
+    premise:Provenance|None=None
     track:Record|None=None
 
 class Decision(Shape):
@@ -164,11 +199,14 @@ class Decision(Shape):
     why:Text
 
 class RecordedPosition(Position):
+    assent:Literal['trial','no','not_requested']='not_requested'
     trust:Support=0
     trustReason:Text=''
     cue:Text=''
 
 class Previous(Result):
+    claims:list[Claim]=Field(default_factory=list,max_length=12)
+    reopened:list[Changed]=Field(default_factory=list,max_length=24)
     next:RecordedPrompt
     positions:list[RecordedPosition]=Field(min_length=2,max_length=8)
     decision:Decision
@@ -188,7 +226,7 @@ class Readout(Shape):
     concern:Text=Field(min_length=1,max_length=300)
     criterion:Text=Field(min_length=1,max_length=300)
     importance:Literal["blocking","material","watch"]
-    links:list[Quote]=Field(min_length=1,max_length=3)
+    links:list[Quote]=Field(min_length=1,max_length=6)
     question:Text=Field(min_length=1,max_length=240)
 
 class Origin(Shape):

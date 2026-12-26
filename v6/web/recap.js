@@ -1,4 +1,4 @@
-import {inlinePages} from './pages.js';
+import {inlinePages,cellAddress,originLine} from './pages.js';
 import {actual,purposeTitle} from './route.js';
 import {esc as h,icon as ic,btn as b,pp,evimg,person,pad,stance,power,levels,labels,download} from './ui.js';
 import {roomPortrait,roomIdentity} from './room.js';
@@ -24,7 +24,7 @@ export function historyLines(s,reverse=false,open=false,print=false){
    const before=past.find(p=>p.id===z.id),old=before.support;
    const credibility=Number.isInteger(z.trust)?` · ${trust(before)===trust(z)?'':trust(before)+' → '}${trust(z)}`:'';
    const detail=(z.trustReason&&z.trustReason!==z.reason&&before.trust!==z.trust?'　'+h(z.trustReason):'')+(z.answerQuote?'　回应原话「'+h(z.answerQuote)+'」':'');
-   return `<p><b>${h(named(s,z.id))}</b>　${old!==z.support?levels[old+2]+' → ':''}${levels[z.support+2]}${credibility}${z.issue&&z.issue!=='unassessed'?' · '+(seatIssue(u.result,z)||'对这一事项'+h(itemView[z.issue])):''}　${h(z.reason)}${detail}</p>`
+   return `<p><b>${h(named(s,z.id))}</b>　${old!==z.support?levels[old+2]+' → ':''}${levels[z.support+2]}${credibility}${z.assent==='trial'?' · 本人同意限定验证':z.assent==='no'?' · 本人未同意启动':''}${z.issue&&z.issue!=='unassessed'?' · '+(seatIssue(u.result,z)||'对这一事项'+h(itemView[z.issue])):''}　${h(z.reason)}${detail}</p>`
   }).join('');
   const resolved=fixed.has(seq);
   const hearing=u.result.calls?.find(c=>c.kind==='reply'&&c.seat===ask.speaker)?.engine||u.result.engine;
@@ -34,9 +34,11 @@ export function historyLines(s,reverse=false,open=false,print=false){
    <p class="verbatim">${h(u.answer)}</p>
    ${u.result.reactions.map(z=>`<p class="reaction"><b>${h(named(s,z.id))}</b>　${h(z.text)}</p>`).join('')}
    <details ${open||print?'open':''}><summary>${resolved?'已更正 · 见发言 '+fixed.get(seq):labels[j.kind]}　·　当时${h(u.result.decision.label)}</summary>
-   ${prose('发言缘由',ask.reason)}${(ask.basis||[]).map(e=>`<blockquote>提问所据　${onPage([e.p],print)}　${h(e.quote)}</blockquote>`).join('')}${prose('判断',j.reading)}
-   ${j.evidence.map(e=>`<blockquote>${onPage([e.p],print)}　${h(e.quote)}</blockquote>`).join('')}
-   ${prose('建议',j.action)}${prose('边界',j.boundary)}${prose('本次更正',j.resolves.length?'发言 '+j.resolves.join('、'):'')}
+   ${prose('发言缘由',ask.reason)}${prose('前提',originLine(ask))}${(ask.basis||[]).map(e=>`<blockquote>提问所据　${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}${prose('判断',j.reading)}
+   ${j.evidence.map(e=>`<blockquote>${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}
+   ${prose('建议',j.action)}${prose('边界',j.boundary)}${(u.result.claims||[]).map(c=>prose(({confirmed:'核对一致',conflict:'原页冲突',hypothesis:'假设待证',unsupported:'材料未说明'})[c.status]||'核对',c.note)).join('')}
+   ${(u.result.reopened||[]).map(c=>prose(named(s,c.owner)+' 重新讨论', '发言 '+c.previousTurn+'「'+c.before+'」→「'+c.quote+'」。'+c.why)).join('')}
+   ${prose('本次更正',j.resolves.length?'发言 '+j.resolves.join('、'):'')}
    ${prose('决策依据',u.result.decision.why)}
    <div class="why-list">${why}</div>
    ${(u.result.reactions||[]).map(r=>prose(named(s,r.id)+' 补充',r.text)+(r.basis?onPage(r.basis.map(b=>b.p),print):'')).join('')}
@@ -47,23 +49,48 @@ export function historyLines(s,reverse=false,open=false,print=false){
  return lines.length?(reverse?lines.reverse():lines).join(''):'<p class="empty">目前处于开场，还没有顾问发言。</p>'
 }
 
+// Cross-check a revision against the actual pages discussed on this
+// item. The editor's selected passage does not stand in for other metrics.
+// Quotes are copied from the meeting; no new conclusion is inferred here.
+function companions(row){
+ const pool=new Map();
+ for(const turn of row.all){
+  for(const e of [...(turn.prompt.basis||[]),...turn.result.judgment.evidence,
+      ...(turn.result.next.basis||[]).filter(()=>turn.result.next.phase==='wrap')]){
+   if(!e.quote||e.quote===row.quote?.quote)continue;
+   const old=pool.get(e.p);
+   const hasMetric=q=>[...q.matchAll(/\d+(?:\.\d+)?\s*(小时|分钟|元|单|次|%)/g)]
+     .some(m=>row.edit.replace(/\s/g,'').includes(m[0].replace(/\s/g,'')));
+   if(!old||hasMetric(e.quote)&&!hasMetric(old.quote))pool.set(e.p,e)
+  }
+ }
+ return [...pool.values()].sort((a,b)=>a.p-b.p)
+}
+
 function cases(s){
  const done=repairs(s),keys=[...new Set(s.turns.map(t=>t.prompt.topic))];
  return keys.map(k=>{
   const all=s.turns.map((u,i)=>({...u,seq:i+1})).filter(u=>u.prompt.topic===k);
   const latest=all.at(-1),j=latest.result.judgment,decision=latest.result.decision;
-  const held=all.filter(u=>!done.has(u.seq)&&u.result.judgment.kind==='conflict');
+  const held=all.filter(u=>!done.has(u.seq)&&(u.result.judgment.kind==='conflict'||(u.result.judgment.kind==='pending'&&u.result.claims?.some(c=>c.status==='unsupported'))));
   const active=all.filter(u=>!done.has(u.seq));
   const related=active.filter(u=>u.result.judgment.kind!=='conflict'&&u.result.judgment.action).at(-1);
   const ref=s.report?.analysis?.reviews.find(a=>a.topic===k);
   const revision=groundedRevision(s,k,active,ref,latest);
+  if(!active.length&&done.has(latest.seq)){
+   const fix=s.turns[done.get(latest.seq)-1];
+   const proof=j.evidence[0];
+   if(proof)Object.assign(revision,{quote:proof,page:proof.p});
+   revision.edit='删除已撤回的说法，按发言 '+done.get(latest.seq)+' 的更正复核相关说明。';
+   revision.talk=fix.result.judgment.reading;
+  }
   const stale=done.has(latest.seq);
   const status=held.length?'事实待核':stale?'已更正，待复议':decision.label;
   const action=related?.result.judgment.action||'';
   const limit=j.boundary||related?.result.judgment.boundary||'';
-  return {k,key:tt(s,k),all,latest,held,seq:latest.seq,decision,status,...revision,
+  return {k,key:tt(s,k),all,latest,held,stale,seq:latest.seq,decision,status,...revision,
    note:stale?'此处陈述在发言 '+done.get(latest.seq)+' 已撤回，原判断仅保留在历史中。':ref?.recommendation||j.reading,
-   action,limit:limit===action?'':limit,
+   action:stale?'':action,limit:stale||limit===action?'':limit,
    can:!held.length&&!stale&&['local','advance'].includes(decision.code)}
  })
 }
@@ -159,7 +186,7 @@ function report(s,print=false){
  const mode=s.report.engine.live?s.report.engine.actual:(s.deck.synthetic?'本地引导 · 未调用 GPT':'本地引导 · 只记录意见，不核定专业结论');
  const headline=(held.length?'有 '+held.length+' 处陈述需要回到方案核对':a?.headline|| (ready.length?ready.length===rows.length?'可按讨论范围推进，正式授权另议':'可推进 '+ready.length+' 项限定验证，'+rows.filter(x=>!x.can).map(r=>r.key).slice(0,2).join('、')+(rows.length-ready.length>2?'等':'')+'仍待确认':rows.some(x=>x.decision.code==='escalate')?'本场可以形成建议，批准仍需上提':'先把未决条件带回项目组'));
  const risk=held.length?blocker(s,rows):a?.risk||blocker(s,rows);
- const memo=a?.memo||'讨论了 '+rows.length+' 个议题，留下 '+s.notes.length+' 条顾问核注。'+(ready.length?'推进范围限于下列审议意见。':'没有形成可直接执行的正式授权。');
+ const memo=a?.memo||(s.current?.next?.track&&s.current.next.phase==='wrap'?s.current.next.text:'')||'讨论了 '+rows.length+' 个议题，留下 '+s.notes.length+' 条顾问核注。'+(ready.length?'推进范围限于下列审议意见。':'没有形成可直接执行的正式授权。');
  const finalFloor=s.current?.next||s.turns.at(-1)?.result?.next;
  const track=finalFloor?.track;
  const shown=new Set(rows.map(r=>r.k));
@@ -173,9 +200,9 @@ function report(s,print=false){
  ${itinerary(s)}
  <section><div class="sup">${h(purposeTitle(s))}　/　会谈目标</div><p class="goalout">${h(s.goal)}</p>
  ${risk?`<aside>${prose('优先处理',risk)}</aside>`:''}
- ${track?`<h2>整场决定　·　${h(track.mode==='continue'?'顾问提前结束，尚无收口意见':track.label)}</h2>
+ ${track?`<h2>会议结论　·　${h(track.mode==='continue'?'顾问提前结束，尚无收口意见':track.label)}</h2>
  ${prose(track.mode==='continue'?'离场时未接续的发言':'收口原话',named(s,finalFloor.speaker)+'　'+finalFloor.text)}
- ${(finalFloor.basis||[]).map(e=>`<blockquote>${onPage([e.p],print)}　${h(e.quote)}</blockquote>`).join('')}
+ ${(finalFloor.basis||[]).map(e=>`<blockquote>${onPage([e.p],print)}　${h(cellAddress(s.deck,e))}　${h(e.quote)}</blockquote>`).join('')}
  ${prose('判断理由',track.reason)}
  ${track.concerns.map(v=>`<div class="decision"><div class="between"><h3>${h(s.board.people.find(p=>p.id===v.owner)?.name)}　${h(v.title)}</h3>${onPage([v.source.p],print)}</div>
  ${prose(({open:'待回应',answered:'已回应',bounded:'有条件保留',stalled:'待补证'})[v.state],v.why||'会谈结束时未获回应。')}${v.quote?prose('发言 '+v.turn,'“'+v.quote+'”'):''}</div>`).join('')}`:''}
@@ -190,7 +217,8 @@ function report(s,print=false){
  ${showComparison(s,print)}<section><h2>门关上之后</h2><p class="fine">${s.current?.memory&&Object.keys(s.current.memory).length?'各席观点沿用本人独立判断，复盘模型负责整理纪要。':''}${supportGuide}信任反映对顾问陈述的判断。</p><div class="views">${s.board.people.map((p,i)=>participant(s,p,i,print)).join('')}</div></section>
  <section><h2>下一次怎么谈</h2>
  ${rows.map(r=>`<div class="editline"><div class="between"><h3>${h(r.label)}</h3>${onPage([r.page],print)}</div>
- ${r.quote?`<blockquote>${h(r.quote.quote)}</blockquote>`:''}${prose('沟通',r.talk)}${prose('改页',r.edit)}</div>`).join('')}
+ ${r.quote?`<blockquote>${h(r.quote.quote)}</blockquote>`:''}${prose('沟通',r.talk)}${prose('改页',r.edit)}
+ ${companions(r).length?'<details '+(print?'open':'')+'><summary>一并核对本议题涉及的原页</summary>'+companions(r).map(e=>'<blockquote>'+onPage([e.p],print)+'　'+h(cellAddress(s.deck,e))+'　'+h(e.quote)+'</blockquote>').join('')+'</details>':''}</div>`).join('')}
  </section>
  <section><h2>核注与更正</h2><p class="fine">核注与系统裁定独立保留。已撤回的记录仍可在实录中核查。</p>
  ${s.notes.map(n=>`<div class="logline">${onPage([n.p],print)}　<b>${h(n.intent)}</b>　<small>${n.at?'发言 '+n.at+' 后':'开场'}</small><p>${h(n.text)}</p><small>当时提问　${h(n.question)}</small>${n.opened?.length?`<p class="fine">核对时另查　${onPage(n.opened,print)}　仅记录查阅范围</p>`:''}</div>`).join('')}
@@ -254,7 +282,10 @@ function blocker(s,rows){
  const held=rows.find(r=>r.held.length);
  if(held)return held.key+' · 请先核对发言 '+held.held.map(t=>t.seq).join('、')+' 中尚未撤回的事实陈述。';
  if((!s.deck.synthetic||s.deck.expense)&&!s.report.analysis)return '当前只记录顾问意见与核注。请核对以下原页，再判断哪些主张可进入决策。';
- const next=rows.find(r=>r.decision.code==='escalate')||rows.find(r=>!r.can);
+ const pending=s.current?.next?.track?.concerns?.find(c=>['open','stalled'].includes(c.state));
+ if(pending)return named(s,pending.owner)+' · '+pending.title+'　P'+pending.source.p;
+ if(s.current?.next?.phase==='wrap'&&s.current?.next?.track?.mode==='limited')return '';
+ const next=rows.find(r=>!r.stale&&r.decision.code==='escalate')||rows.find(r=>!r.stale&&!r.can);
  if(!next)return '';
  if(next.decision.code==='escalate')return '本场可以形成建议。'+next.key+'没有在场批准人，先把拟验证范围与需另报事项拆开，再交有权机构。';
  const need=k=>s.board.people.filter(p=>p.powers[next.k]===k&&['open','reserved'].includes(next.latest.result.positions.find(z=>z.id===p.id).issue));
@@ -286,7 +317,7 @@ function groundedRevision(s,k,active,ref,latest){
 
 
 export function exportTranscript(s){
- const header=['Consulting Meeting 6.4　会谈实录 · 模拟会议','材料　'+s.deck.name,'汇报定位　'+purposeTitle(s),'目标　'+s.goal,
+ const header=['Consulting Meeting 6.5　会谈实录 · 模拟会议','材料　'+s.deck.name,'汇报定位　'+purposeTitle(s),'目标　'+s.goal,
   '以下仅导出已提交的内容，没有请求新的推理。','已采用的模型　'+[...new Set(s.modelRecord.map(actual))].join('、'),
   '模拟观点不构成任何实际决定。'];
  const body=s.turns.map((u,i)=>{
@@ -328,6 +359,7 @@ function revisionList(s){
   '汇报定位　'+purposeTitle(s),'','会谈目标　'+line(s.goal),'',
   '> 模拟评议，不构成实际授权。'+line(s.report.engine.live?s.report.engine.actual:s.deck.synthetic?'内置虚构案例 · 离线推演':'上传方案 · 本地资料引导'),
   ''];
+ if(s.report?.analysis?.memo)out.push('**本场收口**　'+line(s.report.analysis.memo),'');
  const open=blocker(s,rows);
  if(open)out.push('**优先核对**　'+line(open),'');
  for(const r of rows){
@@ -339,6 +371,7 @@ function revisionList(s){
     '- **权限要求**　批准权 '+line(names('approve')||'场外')+'　专业把关 '+line(names('consent')||'无指定'),
     '- **关联发言**　'+r.all.map(u=>u.seq).join('、'),'');
   if(r.quote)out.push('> 原页　'+line(r.quote.quote),'');
+  for(const e of companions(r))out.push('> 同议题核对　P'+e.p+'　'+line(cellAddress(s.deck,e))+'　'+line(e.quote),'');
   for(const u of r.held)out.push('- [ ] 发言 '+u.seq+' 待核　'+line(u.result.judgment.reading),'')
  }
  if(s.notes.length){
