@@ -7,7 +7,7 @@ out=Path(sys.argv[2] if len(sys.argv)>2 else 'scratch/six/resume')
 out.mkdir(exist_ok=True,parents=True)
 SCOPE='只讨论平台与投入。若现有记账通路可用，是否值得追加采购？'
 PROPOSAL='我建议先用现有系统验证能否跨单位汇总未清项，不采购。'
-ROLES=[('运营负责人','如果先用现有的账，月末差异的数量会下降吗？'),('内审总监','正式授权发生变化前，现有的关键控制还由原单位承担吗？'),('共享负责人','中心承担试点是否需要在月结时借调人员？'),('人力负责人','能释放的是岗位，还是月末高峰的人天？'),('属地总经理','试点未通过时，属地能否保持现状？')]
+ROLES=[('运营负责人','如果先用现有的账，月末差异的数量会下降吗？'),('内审总监','正式授权发生变化前，现有的关键控制还由原单位承担吗？'),('共享负责人','中心承担试点是否需要在月结时借调人员？'),('人力负责人','能释放的是岗位，还是月末高峰的人天？')]
 log={'blocked':[],'errors':[],'posts':[],'meetings':[],'layouts':[]}
 def run(browser):
     p=browser.new_page(viewport={'width':1400,'height':915},accept_downloads=True)
@@ -56,11 +56,11 @@ def run(browser):
         assert res.ok,res.status
         req=res.request.post_data_json
         assert not req['permissions'] and not req['turns'] and not req['notes'] and req['goal']==SCOPE and req['discussion']==['system']
-        assert req['topics'][1]['refs']==[5,4]
+        assert req['topics'][2]['refs']==[11,12]
         assert len(req['board']['people'])==8
         assert req['board']['people'][1]['powers']['system']==tag
         roles=req['board']['people']
-        assert all(roles[i+3]['title']==item[0] for i,item in enumerate(ROLES))
+        assert all(roles[i+4]['title']==item[0] for i,item in enumerate(ROLES))
         stage(2)
         assert L('#draft').input_value()==''
         if tag=='advise':layout()
@@ -88,7 +88,7 @@ def run(browser):
         p.goto(base);L('#goal').fill(SCOPE)
         act('topics')
         for el in L('input[data-include]').all():el.set_checked(el.get_attribute('data-include')=='system')
-        L('.edit-topics>div').nth(1).locator(':scope>input').last.fill('5 4')
+        L('.edit-topics>div').nth(2).locator(':scope>input').last.fill('11 12')
         act('topics-save');layout()
         # Choosing an external provider and saving does not start a probe or transmit material.
         act('settings');act('engine:openai');act('apply-engine')
@@ -129,7 +129,9 @@ def run(browser):
         copy['people'][1]['powers']['system']='consent'
         assert copy==change
         decisions=[x['turn']['decision']['code']for x in log['meetings']]
-        assert decisions==['local','verify'],decisions
+        # Local guidance never approves an unverified upload. A change in
+        # authority must survive restore without manufacturing assent.
+        assert decisions==['verify','verify'],decisions
         assert not log['errors'] and not log['blocked']
         assert log['posts']==['respond','respond','minutes']*2
         print('saved brief → consent withheld → 8-person saved board → two separate meetings, same proposal',decisions)

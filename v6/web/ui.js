@@ -32,7 +32,7 @@ export const labels={supported:'原文支持',pending:'待核实',conflict:'事�
 export const change=(a,b)=>a>b?'↘':a<b?'↗':'';
 export const stance=k=>`<b class="stance ${k>0?'pro':k<0?'skeptic':''}">${levels[k+2]}</b>`;
 export const pp=(refs,action='page')=>[...new Set(refs||[])].map(n=>btn(action+':'+n,'P'+n,'ref',`aria-label="核对第 ${n} 页"`)).join(' ');
-export const evimg=(d,n)=>{const src=d.images[n-1];return src&&/^data:image\/webp;base64,[\w+/=]+$/.test(src)?`<img draggable="false" alt="方案原页 P${n}" src="${src}">`:''};
+export const evimg=(d,n)=>{const src=d.images[n-1];return src&&(/^(?:data:image\/(?:webp|png);base64,[\w+/=]+|\/v6-api\/pages\/[a-f0-9]{64}\/[1-9]\d{0,2})$/.test(src))?`<img draggable="false" alt="方案原页 P${n}" src="${src}">`:''};
 export const person=(b,id)=>b.people.find(p=>p.id===id);
 export const chip=(p,i=0)=>`<span class="face f${i%5}">${esc(p?.name?.slice(0,1))}</span>`;
 export const timeLabel=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
@@ -52,11 +52,11 @@ export async function api(route,body,signal){
  const send=body!==undefined;
  const r=await fetch('/v6-api/'+route,{method:send?'POST':'GET',signal,cache:'no-store',headers:{'X-Contra':'6',...(send&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:send?(body instanceof FormData?body:JSON.stringify(body)):undefined});
  let j;try{j=await r.json()}catch{throw new Error('工作区服务暂未响应，请重试。')}
- if(!r.ok)throw new Error(j.detail||'未能完成此次操作，请重试。');
+ if(!r.ok)throw Object.assign(new Error(j.detail||'未能完成此次操作，请重试。'),{status:r.status});
  return j
 }
 function localDb(){
- return new Promise((res,rej)=>{const r=indexedDB.open('contra-6',1);r.onupgradeneeded=()=>r.result.createObjectStore('sessions',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(Error('浏览器没有开放会谈存储权限。'))});
+ return new Promise((res,rej)=>{const r=indexedDB.open('contra-expense-61',1);r.onupgradeneeded=()=>r.result.createObjectStore('sessions',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(Error('浏览器没有开放会谈存储权限。'))});
 }
 export async function storage(method,id){
  const db=await localDb();

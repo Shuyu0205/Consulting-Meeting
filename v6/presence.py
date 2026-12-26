@@ -49,15 +49,25 @@ def annotate(ctx,positions,j,remote):
         elif row.get('issue')!='outside' and person['powers'][topic]!='inform':
             focus=topic in person['focus']
             delta=row['support']-last['support']
-            if j['kind']=='conflict' or j['level']=='hold':
-                signal='overreach' if lead or (focus and delta<0) else 'unchanged'
+            if j['kind']=='conflict':
+                # Fact reliance follows responsibility, independent of enthusiasm for the project.
+                owns=person['powers'][topic]=='consent' or (focus and person['influence'][topic]==3)
+                objects=row.get('issue') in ('open','reserved') and bool(row.get('answerQuote'))
+                at_risk=lead or (owns and objects) or (signal=='overreach' and objects)
+                signal='overreach' if at_risk else 'unchanged'
+                row['support']=min(row['support'],last['support'])
+            elif j['level']=='hold' and signal in ('grounded','limited') and not j['action']:
+                signal='unchanged'
             elif not remote:
                 if lead and row.get('signal')=='unanswered':signal='unanswered'
                 elif row.get('issue')=='ready' and (focus or lead) and j['evidence']:
                     signal='grounded'
                 elif delta>0 and (focus or lead):
                     signal='limited'
-            if signal=='unanswered' and not lead:signal='unchanged'
+            if signal=='unanswered' and not lead and not (person['powers'][topic]=='consent' and row['issue']=='reserved' and row.get('answerQuote')):
+                signal='unchanged'
+            if signal in ('overreach','unanswered'):
+                row['support']=min(row['support'],last['support'])
             if remote and signal in ('grounded','limited'):
                 cited=normalized(row.get('answerQuote',''))
                 credited=any(cited and cited==normalized(history(turns,n,person).get('answerQuote',''))
@@ -71,11 +81,11 @@ def annotate(ctx,positions,j,remote):
             if signal=='overreach':
                 level-=1
                 cue='翻回原页'
-                why=j['reading'][:92]
+                why=(row['reason'] if row.get('answerQuote') else j['reading'])[:120]
             elif signal=='unanswered':
                 level-=1
                 cue='停笔等回应'
-                why='还没听到取舍依据。'+person['concerns'][:56]
+                why=row['reason'][:120] if remote else '还没听到取舍依据。'+person['concerns'][:56]
             elif signal=='grounded':
                 level+=1
                 cue='记下依据'
@@ -88,6 +98,7 @@ def annotate(ctx,positions,j,remote):
                 why=row['reason'][:92]
             elif row['issue']=='reserved':
                 cue='对照材料'
+                why='保留意见，信任未变。'+row['reason'][:96]
             elif lead:
                 cue='等你补充'
         row.update(trust=max(-2,min(2,level)),cue=cue,trustReason=why,signal=signal)

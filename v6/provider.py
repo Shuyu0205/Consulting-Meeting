@@ -14,7 +14,7 @@ from .schema import Shape,Model
 ROOT=Path(__file__).resolve().parent.parent
 OPENAI='https://api.openai.com/v1'
 DEFAULT='gpt-6.2-sol'
-DEMO='议事规则 · 离线演示'
+DEMO='本地资料引导'
 
 def env():
     # Only server-side credential aliases and base URLs. Never source an env file as code.
@@ -153,6 +153,32 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
     secret=bind(m)
     started=time.monotonic()
     schema=schema_of(cls)
+    if kind in ('turn','opening'):
+        # A seat can abstain for lack of jurisdiction, but an unassessed
+        # opening stance is not a valid assessment after the advisor speaks.
+        position=schema['$defs']['Position']['properties']
+        position['issue']['enum']=(['unassessed'] if kind=='opening' else
+              [v for v in position['issue']['enum'] if v!='unassessed'])
+        if kind=='opening':
+            position['signal']['enum']=['unchanged']
+            schema['properties']['judgment']={'type':'null'}
+        else:
+            schema['properties']['judgment']={'$ref':'#/$defs/Judgment'}
+        count=len(payload['board']['people'])
+        schema['properties']['positions'].update(minItems=count,maxItems=count)
+    if kind=='review' and m.provider=='openai':
+        # The minutes contract is tied to THIS transcript, not all configured agenda items.
+        topics=list(payload['reviewTurnIds'])
+        seats=[x['id'] for x in payload['board']['people']]
+        ns=[x['number']for x in payload['turns']]
+        schema['$defs']['Review']['properties']['topic']['enum']=topics
+        schema['$defs']['Viewpoint']['properties']['id']['enum']=seats
+        for name,total,label in [('Review',len(topics),'reviews'),('Viewpoint',len(seats),'viewpoints')]:
+            schema['properties'][label].update(minItems=total,maxItems=total)
+            nums=schema['$defs'][name]['properties']['turns']
+            nums.update(minItems=1,maxItems=len(ns))
+            nums['items']['enum']=ns
+        instructions+='\n必须覆盖且仅覆盖 reviewTurnIds 的键。每个 turns 至少一个编号，不得留空；每项文字非空。每项建议和角色意见各用一句短句，每段不超过80个汉字。首选 reviewSources 中已核对的原句。'
     msg=json.dumps(payload,ensure_ascii=False,separators=(',',':'))
     if len(msg)>152000:
         raise HTTPException(413,'本次可见页文和会谈记录超过单次外部核验容量，已停止。请缩小方案范围。')
@@ -197,7 +223,11 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
             if choice.get('finish_reason') not in ('stop',None):raise ValueError()
             raw=choice['message']['content']
         if not isinstance(raw,str) or len(raw)>110000 or secret in raw or secret in actual:raise ValueError()
-        value=cls.model_validate_json(raw).model_dump()
+        try:value=cls.model_validate_json(raw).model_dump()
+        except ValidationError as exc:
+            reason=exc.errors(include_input=False,include_context=False,include_url=False)[0]
+            location='.'.join(str(v) for v in reason['loc'] if re.fullmatch('[A-Za-z0-9_]{1,26}',str(v)))[:80]
+            raise HTTPException(502,'返回值未通过字段校验（'+location+' / '+reason['type']+'）。会谈记录未变。') from None
     except (ValueError,KeyError,IndexError,TypeError,AttributeError,ValidationError):
         raise HTTPException(502,'模型未返回完整、可校验的结果。草稿保留，没有生成替代判断。') from None
     meta=metadata(m,actual)
@@ -214,6 +244,7 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
                         stats[key]=n
                         return
         add('input',usage,'input_tokens','prompt_tokens')
+        add('write',usage.get('input_tokens_details'),'cache_write_tokens')
         add('output',usage,'output_tokens','completion_tokens')
         for prefix in ('input','prompt'):
             add('cached',usage.get(prefix+'_tokens_details'),'cached_tokens')

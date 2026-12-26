@@ -1,4 +1,4 @@
-"""Offline model discovery and isolation checks. No sockets to service providers.
+"""Offline model discovery and isolation checks for 6.3. No sockets to providers.
 Run with python -B v6/tests/models.py from the repository root.
 """
 import json
@@ -119,7 +119,7 @@ class Discovery(unittest.TestCase):
                 return r.abort()
             path=urlsplit(req.url).path
             if path=="/v6-api/example":
-                return r.fulfill(json=dict(name="模拟演练",synthetic=True,authorized=True,excerpts=False,
+                return r.fulfill(json=dict(name="模拟演练",synthetic=True,authorized=False,excerpts=False,
                     images=[""],pages=[dict(p=1,title="演练",text="虚构",kind="text")],
                     topics=[dict(id=k,title=k,refs=[1]) for k in schema.IDS],deckSeal="virtual"))
             if req.method=="POST":
@@ -141,10 +141,13 @@ class Discovery(unittest.TestCase):
                 p.goto(ORIGIN+"/")
                 def click(selector):
                     p.locator(selector).click()
-                    p.locator("#progress").wait_for(state="hidden")
                 click("#model")
+                panel=p.locator("#settings-dialog[open]")
+                panel.wait_for()
                 click('[data-act="engine:openai"]')
                 click("#fetch-models")
+                panel.locator("#ms-search").fill("RE/A")
+                self.assertEqual(p.locator("#model-list option").count(),2)
                 p.select_option("#model-list","fixture/a")
                 self.assertEqual(p.input_value("#api-model"),"fixture/a")
                 click('[data-act="engine:compatible"]')
@@ -154,6 +157,7 @@ class Discovery(unittest.TestCase):
                 p.select_option("#model-list","fixture/b")
                 self.payload={"models":["fixture/c"]}
                 click("#fetch-models")
+                p.locator('#model-list option[value="fixture/c"]').wait_for(state="attached")
                 self.assertEqual(p.input_value("#api-model"),"fixture/b")
                 self.assertNotIn("fixture/b",p.inner_text("#model-list"))
                 p.select_option("#api-alias",WEST["credential"])
@@ -163,25 +167,31 @@ class Discovery(unittest.TestCase):
                 p.fill("#api-base","https://unbound.invalid/v1")
                 self.assertFalse(p.input_value("#api-alias"))
                 click("#fetch-models")
-                p.wait_for_selector("#operror")
+                panel.locator("#operror").wait_for()
                 self.assertEqual(len(self.calls),3)
                 p.fill("#api-base",WEST["base"]+"/")
                 self.assertEqual(p.input_value("#api-alias"),WEST["credential"])
                 self.status=404
                 click("#fetch-models")
+                panel.locator("#list-info").filter(has_text="手填").wait_for()
                 self.assertIn("手填",p.inner_text("#list-info"))
                 self.assertEqual(p.input_value("#api-base"),WEST["base"]+"/")
                 p.fill("#api-model","manual/reasoning:1")
                 click("#probe")
                 p.get_by_text("测试成功",exact=False).first.wait_for()
                 self.assertIn("manual/reasoning:1",p.inner_text("#probe-info"))
+                self.assertNotIn("manual/reasoning:1",p.inner_text("#ms-actual"))
                 click('[data-act="apply-engine"]')
+                panel.wait_for(state="detached")
+                self.assertEqual(p.get_attribute("#release","aria-checked"),"false")
+                self.assertIn("manual/reasoning:1",p.inner_text("#nextModel"))
+                self.assertEqual(p.locator("#actualModel").count(),0)
                 click("#model")
-                p.wait_for_selector("#modal[open] .active-engine")
+                panel.locator(".active-engine").wait_for()
                 self.assertIn("manual/reasoning:1",p.inner_text(".active-engine"))
                 self.assertIn("测试成功",p.inner_text("#probe-info"))
                 p.set_viewport_size({"width":360,"height":740})
-                self.assertTrue(p.locator(".modbody").evaluate("(e)=>e.scrollWidth<=e.clientWidth+1"))
+                self.assertTrue(panel.locator(".modbody").evaluate("(e)=>e.scrollWidth<=e.clientWidth+1"))
                 p.select_option("#api-alias",EAST["credential"])
                 self.assertNotIn("测试成功",p.inner_text("#probe-info"))
                 self.assertFalse(p.input_value("#api-model"))

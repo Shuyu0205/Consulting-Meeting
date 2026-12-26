@@ -1,14 +1,14 @@
 /* Meeting setup. The map and the matrix share one board.
  * Nothing here sends data or persists a draft. Saving a named preset is explicit. */
 const defaults = [
-  ['scope','首批范围'], ['system','平台与投入'], ['staffing','定编与分工'], ['value','收益口径'], ['mandate','授权与扩围']
+  ['scope','报销与例外'], ['system','系统改造与集成'], ['staffing','岗位与峰值'], ['value','投入与成效'], ['mandate','试点与移交']
 ].map(([id,title])=>({id,title}));
 const powers = {approve:'批准', consent:'专业同意', advise:'建议', inform:'知悉'};
-const influence = {1:'参考',2:'重要',3:'主责'};
+const influence = {1:'参考',2:'重要',3:'关键'};
 const support = ['明确反对','质疑','中立','倾向支持','主动支持'];
 const kinds = ['协同','汇报','制衡','依赖'];
 const limits = {name:24,title:40,background:160,interests:160,concerns:160,boundary:160,note:120};
-const LOCAL = 'contra.6.people.presets.1';
+const LOCAL = 'contra.expense61.presets.1';
 const h = v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const copy = v => JSON.parse(JSON.stringify(v));
 const perTopic = values => Object.fromEntries(defaults.map(({id},i)=>[id,values[i]]));
@@ -42,16 +42,39 @@ export function presetBoard(index=0) {
   return {
     highest: review?'':'president',
     people:[
-      {id:'president',name:'陆衡',title:'总裁',background:'曾负责制造板块经营，主持过跨子公司的业务整合。',interests:'希望把共享带来的改善落实到集团整体成本和经营效率上。',concerns:'如果原单位仍要反复补位，集中核算究竟能释放多少人力？',boundary:review?'本次只汇总专业意见，试点与投资均需另报。':'可在授权内定试点范围，正式移交和新增投资须单独审议。',focus:['scope','value','mandate'],support:review?-1:0,powers:perTopic(Array(5).fill(review?'advise':'approve')),influence:perTopic([3,2,2,3,3])},
-      {id:'cfo',name:'林澄',title:'首席财务官',background:'从核算和财务运营起步，负责过集团月结提速。',interests:'希望尽早验证一类标准业务，减少跨单位反复核对。',concerns:'月末高峰是谁在补位？中心提速以后，属地还要调几次账？',boundary:'对核算口径和交接条件提出专业意见，无权单独调整编制或批准投资。',focus:['scope','staffing','value'],support:review?0:2,powers:perTopic(['consent','advise','consent','consent','advise']),influence:perTopic([3,2,3,3,2])},
-      {id:'cto',name:'周屿',title:'首席技术官',background:'负责集团系统规划和应用整合，熟悉现有平台的投入与限制。',interests:'保留有效的记账通路，把投资留给现有平台确实做不到的事。',concerns:'如果沿用现有系统就能核清差异，为什么还要另投一笔钱？',boundary:'可对系统复用和接入条件给出专业意见，无权改变财务授权。',focus:['system','mandate'],support:review?1:-1,powers:perTopic(['advise','consent','advise','advise','advise']),influence:perTopic([2,3,1,2,2])}
+      {id:'president',name:'陆衡',title:'总裁',background:'曾任东厂厂长，负责两厂合并经营与售后服务承诺。',interests:'希望把共享带来的改善落实到集团整体成本和经营效率上。',concerns:'售后不能因为等报销耽误派工。两厂还要确认工时，算上留在厂里的活，值不值得移交？',boundary:review?'本次只汇总专业意见，试点与投资均需另报。':'可在授权内定试点范围，正式移交和新增投资须单独审议。',focus:['scope','value','mandate'],support:review?-1:0,powers:perTopic(Array(5).fill(review?'advise':'approve')),influence:perTopic([3,2,2,3,3])},
+      {id:'cfo',name:'林澄',title:'首席财务官',background:'从核算和财务运营起步，负责过集团月结提速。',interests:'支持先把差旅审核收进一个池。希望在月结前核清跨厂分摊与借款余额。',concerns:'怕补审吃掉高峰容量，也担心核定金额变了，借款仍按原单冲销。',boundary:'对核算口径和交接条件提出专业意见，无权单独调整编制或批准投资。',focus:['scope','staffing','value'],support:review?0:2,powers:perTopic(['consent','advise','consent','consent','advise']),influence:perTopic([3,2,3,3,2])},
+      {id:'cto',name:'周屿',title:'首席技术官',background:'负责现有费控、ERP 与司库整合，曾处理付款结果延迟造成的重复催办。',interests:'保留有效的记账通路，把投资留给现有平台确实做不到的事。',concerns:'工作池能管派单，但补不了上游缺失的工时版本和付款结果。什么缺口值得单独建系统？',boundary:'可对系统复用和接入条件给出专业意见，无权改变财务授权。',focus:['system','mandate'],support:review?1:-1,powers:perTopic(['advise','consent','advise','advise','advise']),influence:perTopic([2,3,1,2,2])},
+      {id:'service',name:'唐乔',title:'售后服务总监',background:'负责两厂现场服务派工，跨厂维修常由同一名工程师完成。',interests:'一次交齐材料，工时有争议由两厂协调，不把往返催办留给一线。',concerns:'工程师在外垫着钱。两厂分摊谈不拢或者住宿超标时，员工看得到进度吗？等待算谁的时间？',boundary:'对两厂服务工时认定与业务接收条件提出意见。不能批准政策外住宿、资金支付或新增编制。',focus:['scope','mandate'],support:0,powers:perTopic(['advise','advise','inform','advise','consent']),influence:perTopic([3,2,1,2,3])}
     ],
     relations:[
+      {from:'service',to:'cfo',type:'协同',note:'共同核实退补时长与工时分歧，不让中心时效掩盖员工等待。'},
       {from:'cfo',to:'president',type:'汇报',note:'财务牵头报送试点成效，需说明中心和属地合计投入。'},
       {from:'cto',to:'president',type:'汇报',note:'技术条线独立说明复用空间和新增投入。'},
       {from:'cfo',to:'cto',type:review?'协同':'制衡',note:review?'共同验证原有通路能否满足试点需要。':'财务要求尽快试行，技术希望在追加投资前先说明现有通路的缺口。'}
     ]
   };
+}
+
+// Newly uploaded material starts without facts, identities or case assumptions
+// from the example. Each office is a suggested remit, editable before the meeting.
+export function planningBoard(index=0){
+ const b=presetBoard(index);
+ const initial=[
+   ['总经理','经营决策负责人','统筹经营表现与资源分配。','希望投入能改变业务结果。','为什么现在值得投入，哪些结果会改变下一阶段的决定？'],
+   ['财务负责人','财务负责人','统筹财务、内控与资源安排。','希望收益和控制边界可以复核。','新增的属地工作和过渡成本是否会抵消收益？'],
+   ['信息负责人','信息负责人','负责系统规划与投资复用。','希望优先复用现有能力。','现有平台的缺口会怎样限制试点，新增投入有什么依据？'],
+   ['业务负责人','业务负责人','对一线客户和业务连续性负责。','希望组织调整也能改善业务体验。','集中后仍要留在前线的工作，如何影响承诺的成效？']
+ ];
+ b.people.forEach((p,i)=>{
+   const [name,title,background,interests,concerns]=initial[i];
+   Object.assign(p,{name,title,background,interests,concerns});
+ });
+ b.people[3].boundary='代表一线说明业务影响和采用条件，无单独审批权限。';
+ b.relations[0].note='共同核算业务变化和保留在一线的工作。';
+ b.relations[1].note='汇报预期收益与集团整体资源影响。';
+ b.relations[2].note='说明可复用能力与新增建设的必要性。';
+ return b
 }
 
 function issue(b,t) {
@@ -202,7 +225,7 @@ function nextId(people){
   return 'guest_'+n;
 }
 
-export function mountSandbox(root,{board=presetBoard(),topics=defaults,discussion,goal,onBack=()=>{},onNext=()=>{},onChange=()=>{}}={}) {
+export function mountSandbox(root,{boardPresets=null,board=presetBoard(),topics=defaults,discussion,goal,onBack=()=>{},onNext=()=>{},onChange=()=>{}}={}) {
   const abort=new AbortController(), events={signal:abort.signal};
   const host=document.createElement('section');
   host.className='sd-root';
@@ -310,6 +333,12 @@ export function mountSandbox(root,{board=presetBoard(),topics=defaults,discussio
       body='<div class="sd-issue" aria-label="查看议题">'+topics.map(t=>button('topic',tabName(t),pickState(t.id===topic)+' data-topic="'+h(t.id)+'"')).join('')+'</div>'+
         '<div class="sd-map sd-cols-'+max+(list?' sd-list':'')+'" data-size="'+rows.length+'">'+
         '<div class="sd-edges"></div>'+rows.map(row=>'<div class="sd-nrow">'+row.map(p=>roleNode(p,topic,p.id===selected,p.id===state.highest)).join('')+'</div>').join('')+'</div>';
+      if(list&&state.relations.length){
+        body+='<div class="sd-relations" aria-label="席位关系">'+state.relations.map((edge,i)=>{
+          const caption=titleOf(found(edge.from))+' '+edge.type+' '+titleOf(found(edge.to));
+          return button('relation',h(caption),'data-rel="'+i+'" '+label(caption),'sd-mobile-link')
+        }).join('')+'</div>';
+      }
       const edges=state.relations.filter(r=>r.from===selected||r.to===selected);
       const edge=edges.find(r=>r===state.relations[activeLink])||edges.find(r=>r.type==='制衡')||edges[0];
       const direction=edge&&['依赖','汇报'].includes(edge.type)?' → ':' · ';
@@ -557,7 +586,7 @@ export function mountSandbox(root,{board=presetBoard(),topics=defaults,discussio
       case 'presets':return choosePreset();
       case 'usePreset':{
         const i=Number(btn.dataset.built);
-        return setPreset(presets[i][0],presetBoard(i));
+        return setPreset(presets[i][0],boardPresets?.[i]?structuredClone(boardPresets[i]):presetBoard(i));
       }
       case 'useLocal':
         try{

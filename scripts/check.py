@@ -55,14 +55,16 @@ def main():
                 time.sleep(.2)
         else:
             raise SystemExit("No response from CONTRA")
-        assert info["version"] == "6.1" and info["automaticFallback"] is False
+        assert info["version"] == "6.3" and info["automaticFallback"] is False
         assert not any(x["configured"] for x in info["providers"])
         with client.open(url + "/v6/example.pptx", timeout=10) as response:
             assert response.read(2) == b"PK"
-        cases = ["meeting", "upload"] if not full else ["meeting", "review", "upload", "pickup"]
+        cases = ["meeting", "upload"] if not full else ["meeting", "review", "upload"]
         test("journey", "--port", port, "--width", "1366", "--height", "768", "--case", *cases)
         if full:
-            for name in ("committee", "resume", "long_deck", "presence_check"):
+            for name in ("committee", "presence_check"):
+                test(name)
+            for name in ("resume", "long_deck"):
                 test(name, port)
     finally:
         if proc.poll() is None:

@@ -149,12 +149,12 @@ def setup_checks(z):
     z.get('select[data-type="0"]').select_option('依赖')
     z.get('textarea[data-note="0"]').fill('先确认可用预算的明细。')
     z.act('flip','[data-rel="0"]')
-    assert z.read('store.last.relations[0].from')=='president'
+    assert z.read('store.last.relations[0].from')=='cfo'
     assert z.read('store.last.relations[0].note').endswith('明细。')
     z.act('unlink','[data-rel="0"]')
-    assert z.read('store.last.relations.length')==2
-    z.act('pair')
     assert z.read('store.last.relations.length')==3
+    z.act('pair')
+    assert z.read('store.last.relations.length')==4
     z.act('add');z.enter()
     assert z.read('store.entered.length')==2
     assert z.get('.sd-feedback').is_visible()
@@ -163,7 +163,7 @@ def setup_checks(z):
     z.level(-1);z.tab('links')
     z.get('[data-peer]').select_option('cfo')
     z.act('pair')
-    z.get('textarea[data-note="3"]').fill('一起验证交接前后总工时。')
+    z.get('textarea[data-note="4"]').fill('一起验证交接前后总工时。')
     z.enter()
     assert z.read('store.entered.length')==3
     z.store('committee')
@@ -179,16 +179,16 @@ def setup_checks(z):
     assert '上提' in z.get('.sd-decision').inner_text()
     z.store('external')
     z.act('undo')
-    assert z.read('store.last.people.length')==4
+    assert z.read('store.last.people.length')==5
     z.person('guest_1');z.get('#sd-highest').select_option('guest_1')
     z.act('remove');z.act('removeYes')
-    assert z.read('store.last.people.length')==3 and z.read('store.last.highest')==''
+    assert z.read('store.last.people.length')==4 and z.read('store.last.highest')==''
     assert z.read('store.last.relations.every(r=>r.from!=="guest_1"&&r.to!=="guest_1")')
     z.p.reload()
     z.act('presets');z.act('useLocal')
     assert '沿用的权责' in z.get('.sd-message').inner_text()
-    assert z.read('store.last.people.length')==4
-    assert z.read('store.last.people[3].name')=='纪乔'
+    assert z.read('store.last.people.length')==5
+    assert z.read('store.last.people[4].name')=='纪乔'
     z.act('presets');z.act('deleteLocal');z.act('deleteConfirmed')
     assert z.get('[data-sd=useLocal]').count()==0
     z.act('close')
@@ -203,7 +203,7 @@ def layouts(z):
         print(stat)
         z.records['map'+str(w)]=stat
         assert stat['delta']==0 and not stat['controls'] and not stat['overlap'],stat
-        assert z.get('.sd-link').count()==3, f'One of three relationship labels is hidden at {w}px'
+        assert z.get('.sd-link:visible,.sd-mobile-link:visible').count()==4, f'One of four relationship labels is hidden at {w}px'
         if w in [1280,968,390,320]:
             z.snap(str(w)+'-map',True)
         if w==390:
@@ -219,7 +219,7 @@ def layouts(z):
             z.p.evaluate('load(preset());scrollTo(0,0)')
     z.p.evaluate("""()=>{
       const b=preset();
-      for(let n=3;n<8;n++){b.people.push({...b.people[n%3],name:'席位'+n,id:'g'+n});b.relations.push({from:'g'+n,to:'president',type:'汇报',note:'共同核对工作量。'})}
+      for(let n=4;n<8;n++){b.people.push({...b.people[n%3],name:'席位'+n,id:'g'+n});b.relations.push({from:'g'+n,to:'president',type:'汇报',note:'共同核对工作量。'})}
       load(b);scrollTo(0,0);
     }""")
     for w in (1440,1200,1080,952,711,558,390):

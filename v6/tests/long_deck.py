@@ -91,7 +91,7 @@ def run(pw):
     act('step:1');L('#enterMeeting').click()
     L('#speak').wait_for()
     L('#main [data-jump="page"]').select_option('64')
-    assert [int(x)for x in L('#main .strip small').all_inner_texts()]==list(range(61,68))
+    assert [int(x[1:])for x in L('#main .paper-mini span').all_inner_texts()]==list(range(61,68))
     log['adjacent']=list(range(61,68))
     snap('01-neighbors')
     act('note')

@@ -114,6 +114,50 @@ class Result(Shape):
     positions:list[Position]=Field(min_length=2,max_length=8)
     summary:Text=Field(min_length=1)
 
+class Concern(Shape):
+    key:Key
+    owner:Key
+    topic:TopicKey
+    title:Text
+    source:Quote
+
+class Finding(Shape):
+    key:Key
+    state:Literal['open','answered','bounded','stalled']
+    quote:Text
+    why:Text
+
+class Chair(Shape):
+    choice:Literal['continue','limited','defer']
+    target:str
+    rationale:Text
+    statement:Text
+
+class Council(Result):
+    newConcerns:list[Concern]
+    updates:list[Finding]
+    chair:Chair
+
+class Tracked(Concern):
+    state:Literal['open','answered','bounded','stalled']='open'
+    quote:Text=''
+    why:Text=''
+    turn:int=0
+    asked:int=0
+    missed:int=0
+
+class Record(Shape):
+    concerns:list[Tracked]=Field(max_length=24)
+    target:str=''
+    mode:Literal['continue','limited','defer']
+    reason:Text
+    blockers:list[Text]=Field(default_factory=list,max_length=30)
+    label:Text
+    proposed:Text=''
+
+class RecordedPrompt(Prompt):
+    track:Record|None=None
+
 class Decision(Shape):
     code:Literal['hold','verify','local','advance','escalate']
     label:Text
@@ -125,11 +169,12 @@ class RecordedPosition(Position):
     cue:Text=''
 
 class Previous(Result):
+    next:RecordedPrompt
     positions:list[RecordedPosition]=Field(min_length=2,max_length=8)
     decision:Decision
 
 class Entry(Shape):
-    prompt:Prompt
+    prompt:RecordedPrompt
     answer:Text=Field(min_length=1)
     result:Previous
     manual:bool
@@ -143,7 +188,7 @@ class Context(Shape):
     goal:str=Field(min_length=1,max_length=420)
     pages:list[Page]=Field(min_length=1,max_length=180)
     turns:list[Entry]=Field(max_length=30)
-    prompt:Prompt|None=None
+    prompt:RecordedPrompt|None=None
     answer:Text=''
     intent:Literal["reply","clarify"]="reply"
     respondingTo:bool=False
@@ -151,6 +196,8 @@ class Context(Shape):
     notes:list[Note]=Field(default_factory=list,max_length=90)
     engine:Model
     permissions:bool=False
+    sessionId:str=Field(default='',max_length=100)
+    releaseToken:str=Field(default='',max_length=100)
     deckSeal:str=Field(default='',max_length=140)
     pinned:str=Field(default='',max_length=140)
     @model_validator(mode='after')

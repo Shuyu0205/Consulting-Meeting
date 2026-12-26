@@ -70,3 +70,13 @@
 }
 
 .recap .fine+.views{margin-top:14px}
+/* Four seats in the two-plant pilot. */
+.peoplebar .seats:has(>.seat:nth-child(4):last-child){gap:3px}
+.peoplebar .seats:has(>.seat:nth-child(4):last-child) .seat{min-width:98px;padding-inline:3px;gap:4px}
+.peoplebar .seats:has(>.seat:nth-child(4):last-child) .face{width:30px;height:30px;flex-shrink:0}
+.peoplebar .seats:has(>.seat:nth-child(4):last-child) .seat-summary strong{font-size:13px}
+.peoplebar .seats:has(>.seat:nth-child(4):last-child) .seat-summary em{font-size:10px;margin-left:3px}
+.exp-link{font-size:14px;line-height:1.5;white-space:nowrap;display:inline-block;padding:7px 5px;color:#185c4b;text-decoration:none;font-weight:500}.exp-link:hover{text-decoration:underline}.pagetitle .actions:has(.exp-link){flex-wrap:wrap}
+@media(max-width:1120px){.pagetitle:has(.exp-link){flex-wrap:wrap;gap:14px}.pagetitle .actions:has(.exp-link){justify-content:flex-start}}
+
+.decision-log{border:1px solid #dce4df;background:white;border-radius:10px;margin:12px 0;padding:12px 18px;font-size:14px;color:#34564f;line-height:1.65}.decision-log summary{cursor:pointer;font-weight:600;color:#105446}.decision-log p{margin-top:9px}.decision-log p+p{padding-top:7px;border-top:1px solid #eef2ed}

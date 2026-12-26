@@ -23,18 +23,18 @@ sys.path.insert(0, str(HERE.parents[1]))
 from v6.examples import build
 TPL = {"name": "fixture-procurement.pptx", "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "buffer": build("procurement")}
 DECISIONS = {
-    'scope': '先让南京中心试核海川制造的标准采购应付，争议付款仍归工厂。望岚商贸返利要逐户确认，这期只核对账样本，两家正式账务先留在属地。跑完一个完整月结，再比较关账时间和两端合计工时，决定要不要扩大。',
-    'system': '我不建议现在买。120万元是增量暂估，还没获批，也不含长期运维。海川已入账的业务只核原凭证，新增事项获授权后才能预制。先用现有系统验证能否跨单位汇总未清项，能复用就取消那60万元，余下的改造和支持另报。',
-    'staffing': '6人只用来试排，不能据此定编。属地保留关账、调账和申报，中心跟踪未清项。第一个月结把临时支援算进总工时，模拟主岗缺席。如果备岗不能独立复核，这部分不移交。',
-    'value': '我建议删去首年兑现条款。30%只是远期测算，同样13000单，工时从1300降到1000才有这个结果，属地退补和临时借调都要计入，借调只算一次。工时腾出来但工资没少付，就没有这笔现金节约，还得扣运维和过渡支出。',
-    'mandate': '请今天只同意海川标准应付的试点验证，望岚只交样本。通过一次完整月结、备岗独立复核后，再把扩围、正式移交和采购签约分别报批。授权未生效前，正式账留在原单位。'
+    'scope':'中心接收整张单并跟办，业务确认归两厂，超标的住宿由总部判断。建议按员工提交到到账的时长衡量，不掩盖初审前的等待。',
+    'system':'建议先试改费控。ERP 没有回执先查原凭证，不把未知当失败重付。只有现有通道已闭环而岗位隔离仍不足，才另议采购。',
+    'staffing':'只作七人试排。独立复核无人替岗就停收，跟属地逐笔交接在途单，不能让组长代替一整天复核。',
+    'value':'64 小时是测算的产能，不是现金收益。两厂同单对照，连同属地留工和借出组加班一起看，再决定是否延长验证。',
+    'mandate':'仅同意两周隔离的影子验证。原通道唯一，影子侧无写账和支付权限。若仍有员工追单或无法证明不重付，就维持属地。'
 }
 NOTES = {
-    'scope': (2, '望岚只核样本，不能把它计成第二家已移交单位。'),
-    'system': (5, '请将增量投资估算和采购批准分开记录。'),
-    'staffing': (6, '试排人数不能先写成核定编制。'),
-    'value': (8, '远期测算不能直接写为首年承诺。'),
-    'mandate': (10, '当前只议验证范围，不能直接签约。')
+    'scope': (6, '初审计时起点不能代替员工等待起点。'),
+    'system': (12, '回执中断不能直接重发。'),
+    'staffing': (9, '复核缺岗要单独准备替岗。'),
+    'value': (14, '产能释放不能直接转为现金节省。'),
+    'mandate': (15, '不提前承诺真实移交。')
 }
 OTHER = {
     'scope': '先做八周，沅宁只核对按件验收的常规耗材。南澈按套计价，退一件怎么算还不清楚，所以只给样本。急用替代品继续由院区处理。',
@@ -167,7 +167,7 @@ class Journey:
         self.log['suggested'] = data['topics']
         self.log['images'] = [sha256(x.encode()).hexdigest() for x in data['images']]
         self.pages = data['pages']
-        self.expect(len(self.pages) == (5 if self.upload else 10), '方案页数异常')
+        self.expect(len(self.pages) == (5 if self.upload else 16), '方案页数异常')
         self.snap('01-prep')
         p.locator('#toSandbox').click()
         p.locator('#enterMeeting:visible, [data-sd="mobileNext"]:visible').first.wait_for()
@@ -191,17 +191,18 @@ class Journey:
         shown = {x['id']:x['support'] for x in first}
         configured = {x['id']:x['support'] for x in self.log['board']['people']}
         self.expect(shown == configured, '开场时展示的支持度与设定不符')
-        self.expect('未调用 GPT' in p.locator('#bottom').inner_text(), '缺少本地模式说明')
+        self.expect('本地引导' in p.locator('#bottom').inner_text(), '缺少本地模式说明')
 
     def annotate(self):
         p = self.p
         ref, text = (4, '外包合同按年计价，先不认列现金节省。') if self.upload else NOTES[self.prompt['topic']]
         self.note = text
         p.locator('#deckview select').select_option(str(ref))
-        image = p.locator('.page-image img')
+        image = p.locator('.paper-sheet[aria-current=page] img')
+        image.evaluate("img=>img.decode()")
         self.expect(image.get_attribute('alt').endswith('P'+str(ref)), '翻页后原图错位')
         self.expect(image.evaluate('img => img.naturalWidth') >= 740, '原图分辨率异常')
-        p.locator('.page-image').click()
+        p.locator('.paper-sheet[aria-current=page] button').click()
         target = ref+3 if ref+3 <= len(self.pages) else ref-3
         p.locator(f'#modal .thumb[data-act="zoom:{target}"]').click()
         self.expect(p.locator('#modal select').input_value()==str(target), '相邻三页未跳转')
@@ -238,30 +239,6 @@ class Journey:
         self.expect(before == after, '手动换题意外改变立场')
         self.expect(key == self.prompt['topic'], '切换议题没有生效')
 
-    def pickup(self):
-        # Reply to the preceding intervention, rather than the just-proposed new subject.
-        p = self.p
-        current = self.prompt.copy()
-        response = self.events[-1]['result']
-        original = self.events[-1]['question']
-        assert original['topic'] == 'scope' and current['topic'] != original['topic']
-        selected = response['reactions'][0]
-        draft = '我同意把正式移交留到月结后另议。'
-        p.locator('#draft').fill(draft)
-        self.act('pick:0')
-        self.expect(p.locator('#currentQuestion').inner_text() == selected['text'], '接话对象与所选补充不符')
-        self.expect(int(p.locator('#deckview select').input_value()) == original['refs'][0], '接话未回到前题原页')
-        self.snap('06-picked')
-        self.act('unpick')
-        self.expect(p.locator('#currentQuestion').inner_text() == current['text'], '取消接话后丢失新提问')
-        self.expect(p.locator('#draft').input_value() == draft, '取消接话丢失未发言的草稿')
-        self.act('pick:0')
-        self.speak(draft + '请把中心和工厂两边的工时合在一起。若争议业务还要反复退回工厂，海川先不扩围，正式账留在原单位。', '1b')
-        posted = self.events[-1]
-        self.expect(posted['respondingTo'] and posted['question']['speaker'] == selected['id'], '顾问接话未绑定原人')
-        self.expect(posted['question']['topic'] == original['topic'], '接话记到了新议题')
-        self.expect(posted['question']['text'] == selected['text'], '接话未绑定原意见')
-
     def discuss(self):
         self.annotate()
         self.act('hint')
@@ -279,8 +256,6 @@ class Journey:
             key = self.prompt['topic']
             self.speak(answers[key], i)
             used.add(key)
-            if i == 1 and self.case == 'pickup':
-                self.pickup()
         self.act('timeline')
         self.snap('07-history')
         self.act('close')
@@ -371,7 +346,7 @@ class Journey:
 def main():
     args = ArgumentParser()
     args.add_argument('--port', type=int, default=3610)
-    args.add_argument('--case', nargs='+', choices=['meeting','review','upload','pickup'],
+    args.add_argument('--case', nargs='+', choices=['meeting','review','upload' ],
                       default=['meeting','review','upload'])
     args.add_argument('--width', type=int, default=1440)
     args.add_argument('--height', type=int, default=900)

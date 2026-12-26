@@ -1,5 +1,8 @@
+import {inlinePages} from './pages.js';
+import {actual} from './route.js';
 import {esc as h,icon as ic,btn as b,pp,evimg,person,pad,stance,power,levels,labels,download} from './ui.js';
-import {portrait,trust,moved,movement} from './presence.js';
+import {roomPortrait,roomIdentity} from './room.js';
+import {trust,moved,movement} from './presence.js';
 
 const role=(s,id)=>person(s.board,id);
 const named=(s,id)=>role(s,id)?.name||'待核角色';
@@ -25,7 +28,7 @@ export function historyLines(s,reverse=false,open=false,print=false){
   }).join('');
   const resolved=fixed.has(seq);
   return `<div class="entry">
-   <div class="entry-label"><strong>${pad(seq)}　${h(tt(s,ask.topic))}</strong><span>${kind}${u.mode==='clarify'?' · 澄清':''} · ${onPage(ask.refs,print)}</span></div>
+   <div class="entry-label"><strong>${pad(seq)}　${h(tt(s,ask.topic))}</strong><span>${kind}${u.result.engine?' · '+h(actual(u.result.engine)):''}${u.mode==='clarify'?' · 澄清':''} · ${onPage(ask.refs,print)}</span></div>
    <p class="speakerline"><b>${h(named(s,ask.speaker))}</b>　${h(ask.text)}</p>
    <p class="verbatim">${h(u.answer)}</p>
    ${u.result.reactions.map(z=>`<p class="reaction"><b>${h(named(s,z.id))}</b>　${h(z.text)}</p>`).join('')}
@@ -42,13 +45,6 @@ export function historyLines(s,reverse=false,open=false,print=false){
  return lines.length?(reverse?lines.reverse():lines).join(''):'<p class="empty">目前处于开场，还没有顾问发言。</p>'
 }
 
-const localEdits={
- scope:['试点与移交分列','把海川标准应付和望岚样本复核分两行，分别标明争议付款与返利判断留在哪一端。','请两家试点单位拿出首个完整月结的差异和需属地补办的工作量，再议是否扩围。'],
- system:['复用验证先于新增投入','保留 120 万元暂估、未批和运维另计的说明。加一列复用成立后的净增投入，区分可取消项和仍需核价项。','数智团队用已授权的历史样本验证现有能力，财务复核是否少追一次账。正式凭证路径保持原样。'],
- staffing:['试排与编制分开','在试排表中补列主岗缺席时的替代安排和测试结果。需要借调才能完成独立复核的业务，暂不列入承接量。','由财务和人力试排一个月末高峰。备岗无法独立复核的业务保留原分工。'],
- value:['工时与现金收益分开','在 30% 远期测算旁补一行首年复核条件，列出同等业务量下的实测总工时，并交叉引用 P9 的现金净收益比较。','请财务核准同类单量与净投入。尚未实际减少的工资支出不计入可兑现现金。'],
- mandate:['验证、交接、签约分别报审','把本次可审的验证范围和另行提报的交接、扩围、签约事项拆开，逐项列日期与批准条件。','先确认样本和试点授权，再准备单独的扩围与正式移交议案。']
-};
 function cases(s){
  const done=repairs(s),keys=[...new Set(s.turns.map(t=>t.prompt.topic))];
  return keys.map(k=>{
@@ -90,7 +86,7 @@ function participant(s,p,i,print){
  const opinion=v?.opinion||(weight(evidence)<0?'早前的陈述已撤回，仍须确认意见。':closing||(turn.result.judgment.resolves.length?evidence.reason:specific||evidence.reason));
  const trustBasis=last.trustReason&&last.trustReason!==opinion&&last.trustReason!==p.concerns?last.trustReason:'';
  const initialConcern=[opinion,trustBasis].some(text=>text.includes(p.concerns))?'':p.concerns;
- return `<div class="perspective"><div class="identity">${portrait(i,last)}<strong>${h(p.name)}</strong><span>${h(p.title)}</span></div>
+ return `<div class="perspective"><div class="identity">${roomPortrait(i,last)}<strong>${h(p.name)}</strong><span>${h(roomIdentity(p)[1]||"")}</span></div>
  <div class="stances">方案立场　${p.support!==last.support?stance(p.support)+' → ':''}${stance(last.support)}</div>
  ${Number.isInteger(last.trust)?`<div class="review-trust" data-id="${h(p.id)}" data-trust="${h(last.trust)}"><b>对顾问的信任　${trust(last)}</b>
  ${trustBasis?`<span>${h(trustBasis)}</span>`:''}</div>`:''}
@@ -110,27 +106,41 @@ function engineDetails(x){
   '输入 '+t.input+' / 输出 '+t.output+' token'+(Number.isInteger(t.reasoning)?'（含推理 '+t.reasoning+'）':''):'';
  return [x.requested+' → '+x.actual,x.base,time,counts].filter(Boolean).join(' · ')
 }
+function itinerary(s){
+ const route=[];
+ for(const call of s.modelRecord||[]){
+  const name=actual(call);
+  if(name!==route.at(-1))route.push(name)
+ }
+ return route.length>1?'<div class="model-route">本场切换　'+h(route.join('　→　'))+'</div>':'';
+}
 function report(s,print=false){
  const rows=cases(s),held=rows.flatMap(x=>x.held),ready=rows.filter(x=>x.can),a=s.report.analysis;
  const manual=s.switches.length,auto=s.turns.filter(u=>u.result.next.topic!==u.prompt.topic).length;
  const picked=s.turns.filter(u=>u.respondingTo).length;
  const accepted=s.turns.filter((u,i)=>i&&!u.manual&&!u.respondingTo&&s.turns[i-1].prompt.topic!==u.prompt.topic).length;
  const scope=s.deck.synthetic?'合成案例':'上传方案';
- const mode=s.report.engine.live?s.report.engine.actual:(s.deck.synthetic?'离线规则推演 · 未调用 GPT':'本地引导 · 只记录意见，不核定专业结论');
+ const mode=s.report.engine.live?s.report.engine.actual:(s.deck.synthetic?'本地引导 · 未调用 GPT':'本地引导 · 只记录意见，不核定专业结论');
  const headline=(held.length?'有 '+held.length+' 处陈述需要回到方案核对':a?.headline|| (ready.length?ready.length===rows.length?'可按讨论范围推进，正式授权另议':'可推进 '+ready.length+' 项限定验证，'+rows.filter(x=>!x.can).map(r=>r.key).slice(0,2).join('、')+(rows.length-ready.length>2?'等':'')+'仍待确认':rows.some(x=>x.decision.code==='escalate')?'本场可以形成建议，批准仍需上提':'先把未决条件带回项目组'));
  const risk=held.length?blocker(s,rows):a?.risk||blocker(s,rows);
  const memo=a?.memo||'讨论了 '+rows.length+' 个议题，留下 '+s.notes.length+' 条顾问核注。'+(ready.length?'推进范围限于下列审议意见。':'没有形成可直接执行的正式授权。');
+ const track=s.turns.at(-1)?.result?.next?.track;
  const shown=new Set(rows.map(r=>r.k));
  const unspoken=s.topics.filter(t=>!shown.has(t.id)&&(!s.discussion||s.discussion.includes(t.id)));
  const superseded=repairs(s);
- const sourceNos=[...new Set([...s.notes.flatMap(n=>[n.p,...(n.opened||[])]),...s.turns.flatMap(t=>[...t.prompt.refs,...t.result.judgment.evidence.map(e=>e.p)]),...rows.map(r=>r.page)])].sort((a,b)=>a-b);
+ const sourceNos=[...new Set([...(track?.concerns||[]).map(v=>v.source.p),...s.notes.flatMap(n=>[n.p,...(n.opened||[])]),...s.turns.flatMap(t=>[...t.prompt.refs,...t.result.judgment.evidence.map(e=>e.p)]),...rows.map(r=>r.page)])].sort((a,b)=>a-b);
  return `<div class="recap">
  <div class="recap-hero"><div class="sup">你离场后　/　会谈复盘　·　模拟评议</div><h1>${h(headline)}</h1>
- <p>${h(memo)}</p><div class="metadata">${h(s.deck.name)}　　 ${scope} · ${h(mode)}</div></div>
+ <p>${h(memo)}</p><div class="metadata">${h(s.deck.name)}　　 ${scope} · 复盘由 ${h(mode)} 整理</div></div>
  <p class="fine disclosure">立场、信任、发言与权责均为模拟，不构成实际授权。自动提出换题 ${auto} 次，实际接续 ${accepted} 次。顾问主动换题 ${manual} 次，接续补充 ${picked} 次。${s.draft.trim()?'未提交的草稿未进入会议记录。':''}</p>
+ ${itinerary(s)}
  <section><div class="sup">会谈目标</div><p class="goalout">${h(s.goal)}</p>
  ${risk?`<aside>${prose('优先处理',risk)}</aside>`:''}
- <h2>哪些事能往前走</h2>${issueGrid(s,print)}
+ ${track?`<h2>整场决定　·　${h(track.mode==='continue'?'顾问提前结束，尚无收口意见':track.label)}</h2>
+ ${track.mode==='continue'?'':prose('收口原话',s.turns.at(-1).result.next.text)}${prose('判断理由',track.reason)}
+ ${track.concerns.map(v=>`<div class="decision"><div class="between"><h3>${h(s.board.people.find(p=>p.id===v.owner)?.name)}　${h(v.title)}</h3>${onPage([v.source.p],print)}</div>
+ ${prose(({open:'待回应',answered:'已回应',bounded:'有条件保留',stalled:'待补证'})[v.state],v.why||'会谈结束时未获回应。')}${v.quote?prose('发言 '+v.turn,'“'+v.quote+'”'):''}</div>`).join('')}`:''}
+ <h2>各项局部意见</h2>${issueGrid(s,print)}
  ${rows.map(r=>{
  const names=p=>s.board.people.filter(x=>x.powers[r.k]===p).map(x=>x.name).join('、');
  return `<div class="decision"><div class="between"><h3>${h(r.key)}</h3><strong class="verdict ${r.can?'yes':''}">${h(r.status)}</strong></div>
@@ -152,9 +162,9 @@ function report(s,print=false){
  ${historyLines(s,false,false,print)}</section>
  <section><details ${print?'open':''}><summary>会议设置和模型使用记录</summary>
  <p>最高决策人　${h(named(s,s.board.highest)==='待核角色'?'场外决策':named(s,s.board.highest))}</p>
- ${s.board.people.map(p=>prose(p.name+' · '+p.title,p.boundary||'未另列边界')).join('')}
+ ${s.board.people.map(p=>prose(roomIdentity(p).join(' · '),p.boundary||'未另列边界')).join('')}
  ${s.proposalBasis?prose('沙盘来源','初稿曾使用 '+s.proposalBasis.engine.actual+' 生成职能建议。实际参会人和授权以最终设置为准。'):''}
- ${s.modelRecord.map(x=>prose(x.what,x.live?engineDetails(x):mode)).join('')}
+ ${s.modelRecord.map(x=>prose(x.what,x.live?engineDetails(x):actual(x))).join('')}
  ${s.modelRecord.some(x=>x.live)?'<p class="fine">这里只列写入本场的成功请求。连接测试、取消和校验未通过的请求可能另行计费，以服务商账单为准。</p>':''}
  <p class="fine">材料指纹　${h(s.deck.sha)}</p></details></section>
  ${print?`<section><h2>核查页附录</h2>${sourceNos.map(n=>`<figure id="source-${n}"><h3>P${n}　${h(s.deck.pages[n-1].title)}</h3>${evimg(s.deck,n)||`<p>${h(s.deck.pages[n-1].text)}</p>`}</figure>`).join('')}</section>`:''}
@@ -164,10 +174,12 @@ export function showReport(root,s){
  root.innerHTML=`<div class="report-actions between"><div class="actions">${b('continue',ic('left')+'继续会谈','plain')}${b('rights','权责对照','plain')}</div>
  <div class="actions">${b('save',ic('save')+'保存会谈','plain')}${b('export:md','修订清单','secondary')}${b('export:html',ic('dl')+'下载离场报告','primary','id="download"')}</div></div>`+report(s)
 }
-export function exportReport(s,ext){
+export async function exportReport(s,ext){
  const stem=s.deck.name.replace(/[\\/:*?"<>|]/g,' ').slice(0,55)+' · '+(ext==='md'?'修订清单':'你离场后');
  if(ext==='html'){
-  const styles=[...document.styleSheets].filter(st=>st.href&&/\/(main|recap|presence)\.css$/.test(st.href)).flatMap(st=>[...st.cssRules].map(r=>r.cssText)).join('\n');
+  const pages=[...new Set([...s.turns.flatMap(t=>[...t.prompt.refs,...t.result.judgment.evidence.map(e=>e.p)]),...s.notes.flatMap(n=>[n.p,...(n.opened||[])]),...(s.current.next.track?.concerns||[]).map(v=>v.source.p),...cases(s).map(v=>v.page)])];
+  s={...s,deck:await inlinePages(s.deck,pages)};
+  const styles=[...document.styleSheets].filter(st=>st.href&&/\/(main|recap|presence|room|studio)\.css$/.test(st.href)).flatMap(st=>[...st.cssRules].map(r=>r.cssText)).join('\n');
   download(stem+'.html',`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';base-uri 'none';form-action 'none'"><title>${h(stem)}</title><style>${styles}</style><main class="review offline">${report(s,true)}</main></html>`,'text/html;charset=utf-8')
  }else{
   download(stem+'.md',revisionList(s),'text/markdown;charset=utf-8')
@@ -198,7 +210,7 @@ export function issueGrid(s,print=false){
 function blocker(s,rows){
  const held=rows.find(r=>r.held.length);
  if(held)return held.key+' · 请先核对发言 '+held.held.map(t=>t.seq).join('、')+' 中尚未撤回的事实陈述。';
- if(!s.deck.synthetic&&!s.report.analysis)return '当前只记录顾问意见与核注。请核对以下原页，再判断哪些主张可进入决策。';
+ if((!s.deck.synthetic||s.deck.expense)&&!s.report.analysis)return '当前只记录顾问意见与核注。请核对以下原页，再判断哪些主张可进入决策。';
  const next=rows.find(r=>r.decision.code==='escalate')||rows.find(r=>!r.can);
  if(!next)return '';
  if(next.decision.code==='escalate')return '本场可以形成建议。'+next.key+'没有在场批准人，先把拟验证范围与需另报事项拆开，再交有权机构。';
@@ -211,16 +223,13 @@ function groundedRevision(s,k,active,ref,latest){
  if(ref)return {page:ref.evidence.p,label:tt(s,k),edit:ref.edit,talk:ref.nextStep,quote:ref.evidence};
  const j=latest.result.judgment;
  const candidates=[...j.evidence,...(latest.prompt.basis||[]),...active.flatMap(t=>t.result.judgment.evidence)];
- const pages={scope:2,system:5,staffing:6,value:8,mandate:10};
- const editPage=pages[k];
- const anchor=s.deck.synthetic&&candidates.find(e=>e.p===editPage);
- const quote=anchor||candidates[0]||null;
+ const quote=candidates[0]||null;
  const page=quote?.p||latest.prompt.refs[0];
  const relevant=s.notes.filter(n=>n.p===page&&n.topic===k).at(-1);
- let [label,edit,talk]=anchor?localEdits[k]:[tt(s,k)+' · 待复核','区分本页已有安排、顾问建议及仍待验证的假设。','对照实际业务前提，核清可讨论的范围。'];
+ let [label,edit,talk]=[tt(s,k)+' · 待复核','区分本页已有安排、顾问建议及仍待验证的假设。','对照实际业务前提，核清可讨论的范围。'];
  const meaning=latest.result.decision.code;
  const duty=s.board.people.filter(p=>p.powers[k]==='consent').map(p=>p.name).join('、');
- if(!anchor){
+ {
   const title=s.deck.pages[page-1].title;
   label=tt(s,k)+' · '+title.slice(0,26);
   if(j.action&&j.kind!=='conflict')edit='将“'+j.action+'”单列为顾问建议，保留原页措辞。'+(j.boundary&&j.boundary!==j.action?'另注明条件“'+j.boundary+'”。':'');
@@ -234,21 +243,21 @@ function groundedRevision(s,k,active,ref,latest){
 
 
 export function exportTranscript(s){
- const header=['CONTRA 6.1　会谈实录 · 模拟会议','材料　'+s.deck.name,'目标　'+s.goal,
-  '以下仅导出已提交的内容，没有请求新的推理。','推理方式　'+(s.pinned|| (s.deck.synthetic?'离线演示':'本地资料引导')),
+ const header=['Consulting Meeting 6.3　会谈实录 · 模拟会议','材料　'+s.deck.name,'目标　'+s.goal,
+  '以下仅导出已提交的内容，没有请求新的推理。','已采用的模型　'+[...new Set(s.modelRecord.map(actual))].join('、'),
   '模拟观点不构成任何实际决定。'];
  const body=s.turns.map((u,i)=>{
   const t=u.prompt,j=u.result.judgment;
   return [pad(i+1)+'　'+tt(s,t.topic)+'　'+t.refs.map(n=>'P'+n).join('、')+
       (u.respondingTo?'　接续补充':u.manual?'　主动转场':''),
-      named(s,t.speaker)+'　'+t.text,'顾问　'+u.answer,
+      named(s,t.speaker)+'　'+t.text,'顾问　'+u.answer,'回应处理　'+actual(u.result.engine),
       ...u.result.reactions.map(r=>named(s,r.id)+'　'+r.text),
       '当时的判断　'+u.result.decision.label+'　'+u.result.decision.why,
       ...j.evidence.map(e=>'核查　P'+e.p+'　'+e.quote),
       ...j.resolves.map(n=>'更正　发言 '+n)].join('\n')
  });
  const notes=s.notes.map(n=>'P'+n.p+'　'+n.intent+'　'+n.text+(n.opened?.length?'　另查 P'+n.opened.join('、P'):''));
- download('CONTRA · 会谈实录.txt',[header.join('\n'),...body,'顾问核注\n'+(notes.join('\n')||'无')].join('\n\n'),'text/plain;charset=utf-8')
+ download('Consulting Meeting · 会谈实录.txt',[header.join('\n'),...body,'顾问核注\n'+(notes.join('\n')||'无')].join('\n\n'),'text/plain;charset=utf-8')
 }
 
 

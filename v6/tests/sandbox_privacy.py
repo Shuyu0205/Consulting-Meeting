@@ -1,4 +1,4 @@
-"""Offline safety checks for CONTRA 6. No server, user file, local secret or live model.
+"""Offline safety checks for Consulting Meeting 6.3. No user files or live models.
 
 Run: python3 -B v6/tests/sandbox_privacy.py
 Browser checks route every request in memory. The provider adapter sees a stub,
@@ -81,12 +81,22 @@ class MockProviderTest(unittest.TestCase):
         stack.enter_context(patch.object(socket.socket, "connect", side_effect=denied))
         stack.enter_context(patch.object(socket, "getaddrinfo", side_effect=denied))
         stack.enter_context(patch.object(provider.httpx, "AsyncClient", InMemory))
-        stack.enter_context(patch.object(app, "allow_source", return_value=False))
+        stack.enter_context(patch.object(app.access, "_registry", {}))
+        stack.enter_context(patch.object(app.speech, "available", return_value=False))
         stack.enter_context(patch.object(app, "WEB", V6/"tests"/"no-deck"))
         self.environ = stack.enter_context(patch.object(provider, "env", return_value=STORE.copy()))
 
     def probe(self, config=OPENAI):
         return asyncio.run(app.probe(schema.Model(**config)))
+
+    def grant(self):
+        ctx = synthetic_context()
+        grant = app.access.Permission(sessionId="fixture-session", permissions=True,
+            engine=ctx["engine"], pages=ctx["pages"], deckSeal=ctx["deckSeal"])
+        ack = asyncio.run(app.permission(grant))
+        self.assertTrue(ack["enabled"] and ack["token"] and ack["seconds"] > 0)
+        self.assertFalse(self.calls)
+        return {**ctx, "sessionId":grant.sessionId, "releaseToken":ack["token"]}
 
     def rejected(self, task, code):
         with self.assertRaises(HTTPException) as failure:
@@ -111,7 +121,7 @@ class MockProviderTest(unittest.TestCase):
                 for k in ("items", "anyOf", "oneOf"):
                     if k in s:
                         check(s[k], t[k], f"{path}/{k}")
-        for cls in (provider.Probe, schema.Result, schema.Report, policy.Agenda, schema.RolePlan):
+        for cls in (provider.Probe, schema.Result, schema.Council, schema.Report, policy.Agenda, schema.RolePlan):
             with self.subTest(model=cls.__name__):
                 check(cls.model_json_schema(), provider.schema_of(cls), cls.__name__)
 
@@ -177,35 +187,59 @@ class MockProviderTest(unittest.TestCase):
             self.assertEqual(len(self.calls), 1)
 
     def test_agenda_minimizes_external_fields_and_respects_pin(self):
-        ctx = synthetic_context()
+        ctx = self.grant()
         self.response = completion({"topics":TOPICS})
-        model = schema.Model(**OPENAI)
-        accepted = schema.Context(**ctx).model_dump(by_alias=True)
-        response = asyncio.run(policy.agenda(accepted, model))
+        response = asyncio.run(app.dispatch("agenda", schema.Context(**ctx)))
         self.assertEqual(response["topics"], TOPICS)
         body = self.calls[0][1]
         self.assertEqual(set(json.loads(body["input"])), {"goal","pages"})
-        self.assertNotIn("deckSeal", json.dumps(body))
-        accepted["pinned"]="fixture-model-2026-01-02"
-        self.rejected(lambda:asyncio.run(policy.agenda(accepted, model)), 409)
+        for field in ("deckSeal","sessionId","releaseToken"):
+            self.assertNotIn(field, json.dumps(body))
+            self.assertNotIn(ctx[field], json.dumps(body))
+        ctx["pinned"]="fixture-model-2026-01-02"
+        self.rejected(lambda:asyncio.run(app.dispatch("agenda", schema.Context(**ctx))), 409)
         self.assertEqual(len(self.calls), 2)
 
     def test_meeting_payload_excludes_raw_or_unsubmitted_data(self):
-        accepted = schema.Context(**synthetic_context()).model_dump(by_alias=True)
+        accepted = schema.Context(**self.grant()).model_dump(by_alias=True)
         for field in ("draft","images","recording","sourceFile","sha","privateMemo"):
             accepted[field] = "virtual-data"
         outgoing = policy.material(accepted)
         self.assertEqual(set(outgoing), {"board","goal","topics","pages","turns",
-                                         "prompt","answer","notes","manual","openConflicts","intent","respondingTo","discussion"})
+                                         "prompt","answer","notes","manual","openConflicts","intent","respondingTo","discussion","meeting"})
         self.assertNotIn("virtual-data", json.dumps(outgoing))
+        for key in ("releaseToken","sessionId","deckSeal"):
+            self.assertNotIn(accepted[key], json.dumps(outgoing))
         self.assertFalse(self.calls)
 
     def test_document_and_user_permission_are_both_required(self):
-        for granted, consent in ((False,True),(True,False)):
-            ctx = schema.Context(**{**synthetic_context(),"permissions":consent})
-            with patch.object(app,"document_status",return_value=(granted,granted)):
+        baseline = self.grant()
+        for label,change in (
+            ("missing grant",dict(releaseToken="")),
+            ("consent off",dict(permissions=False)),
+            ("different session",dict(sessionId="another-session")),
+            ("different source",dict(deckSeal="changed-source")),
+            ("different content",dict(pages=[dict(PAGES[0],text="已更换材料")])),
+            ("different model",dict(engine=dict(OPENAI,model=NAME+"-2"))),
+            ("different origin",dict(engine=dict(OPENAI,base=OTHER_BASE))),
+            ("different alias",dict(engine=dict(OPENAI,credential=ALIAS))),
+            ("different provider",dict(engine=COMPATIBLE)),
+        ):
+            with self.subTest(change=label):
+                ctx = schema.Context(**{**baseline,**change})
                 for operation in ("agenda","respond","minutes","stakeholders"):
                     self.rejected(lambda:asyncio.run(app.dispatch(operation,ctx)),403)
+        self.assertFalse(self.calls)
+
+    def test_expiry_and_revocation_prevent_reusing_a_grant(self):
+        ctx = self.grant()
+        def dispatch():
+            return asyncio.run(app.dispatch("agenda",schema.Context(**ctx)))
+        with patch.object(app.access,"monotonic",return_value=app.access.monotonic()+app.access.DURATION+1):
+            self.rejected(dispatch,403)
+        revoke=app.access.Permission(**dict(ctx,permissions=False))
+        self.assertEqual(asyncio.run(app.permission(revoke)),{"enabled":False})
+        self.rejected(dispatch,403)
         self.assertFalse(self.calls)
 
     def test_upload_excludes_hidden_excerpt_and_does_not_call_model(self):
@@ -216,15 +250,17 @@ class MockProviderTest(unittest.TestCase):
         self.assertFalse(deck["authorized"])
         self.assertFalse(deck["synthetic"])
         self.assertNotIn("virtual-data",json.dumps(deck))
-        with patch.object(app,"allow_source",return_value=True):
-            self.assertEqual(app.document_status(deck), (False,False))
+        # Marking a packet as consented cannot replace a grant for this upload.
+        ctx = schema.Context(**{**synthetic_context(),"pages":deck["pages"],"deckSeal":deck["deckSeal"]})
+        self.rejected(lambda:asyncio.run(app.dispatch("agenda",ctx)),403)
         self.assertFalse(self.calls)
 
 
 
 ORIGIN = "http://127.0.0.1:3611"
 WEB_FILES = ("presence.js","presence.css","index.html","app.js","ui.js","sandbox.js","sandbox.css","recap.js",
-             "main.css","recap.css","mark.svg")
+             "main.css","recap.css","mark.svg","studio.css","room.css","room.js","pages.js","route.js",
+             "settings.css","settings.js")
 MIME = {".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"}
 
 
@@ -246,6 +282,7 @@ class BrowserIsolationTest(unittest.TestCase):
         self.seen = []
         self.errors = []
         self.failed_probe = False
+        self.enterContext(patch.object(app.access, "_registry", {}))
         self.p = self.browser.new_page(viewport=dict(width=1360,height=820),
                                         service_workers="block")
         self.p.on("pageerror",lambda e:self.errors.append(str(e)))
@@ -274,18 +311,30 @@ class BrowserIsolationTest(unittest.TestCase):
         if request.method=="POST":
             if request.headers.get("x-contra")!="6":
                 self.errors.append("missing application request header")
-            self.seen.append((key,None if key=="upload" else request.post_data_json))
+            data=None if key=="upload" else request.post_data_json
+            trace=dict(data,releaseToken=bool(data["releaseToken"])) if data and "releaseToken" in data else data
+            self.seen.append((key,trace))
         if key=="status":
             profiles=[dict(provider=x["provider"],base=x["base"],credential=x["credential"],
                            configured=True) for x in (OPENAI,COMPATIBLE)]
             return r.fulfill(json=dict(default=NAME,providers=profiles,speech=False,
-                                       version="6.0",automaticFallback=False))
+                                       version="6.3",automaticFallback=False))
         if key in ("upload","example"):
             sample=key=="example"
-            deck=dict(name="外发演练样例" if sample else "限本地演练样例",
-                      synthetic=sample,authorized=sample,excerpts=not sample,
-                      images=[""],pages=PAGES,topics=TOPICS,deckSeal="fixture")
+            deck=dict(name="内置演练样例" if sample else "上传演练样例",
+                      synthetic=sample,authorized=False,excerpts=not sample,
+                      images=[""],pages=PAGES,topics=TOPICS,deckSeal="fixture-"+key)
             return r.fulfill(json=deck)
+        if key=="permission":
+            if set(data)!={"engine","pages","deckSeal","sessionId","permissions","releaseToken"}:
+                self.errors.append("unexpected permission fields")
+            return r.fulfill(json=app.access.change(app.access.Permission(**data)))
+        if key in ("agenda","respond"):
+            try:
+                app.access.require(schema.Context(**data))
+            except HTTPException:
+                self.errors.append("model operation without matching grant")
+                return r.fulfill(status=403,json=dict(detail="模拟授权未生效"))
         meta=dict(provider="openai",base=provider.OPENAI,requested=NAME,actual=SNAPSHOT,live=True)
         if key=="probe":
             if self.failed_probe:
@@ -303,11 +352,21 @@ class BrowserIsolationTest(unittest.TestCase):
 
     def choose(self,key="openai"):
         self.p.locator("#model").click()
+        self.p.locator("#settings-dialog[open]").wait_for()
         self.click("engine:"+key)
 
+    def apply(self):
+        self.click("apply-engine")
+        self.p.locator("#settings-dialog").wait_for(state="detached")
+
+    def released(self):
+        return self.p.locator("#release").get_attribute("aria-checked")=="true"
+
     def confirm(self):
+        self.assertFalse(self.p.locator("#consent-send").is_checked())
         self.p.locator("#consent-send").check()
         self.click("confirm")
+        self.p.locator("#modal").wait_for(state="hidden")
         self.p.locator("#progress").wait_for(state="hidden")
 
     def test_probe_has_no_meeting_data_and_invalidates_old_success(self):
@@ -336,16 +395,20 @@ class BrowserIsolationTest(unittest.TestCase):
         self.p.locator("#operror").wait_for()
         self.assertFalse(self.seen)
         self.click("apply-engine")
-        self.assertTrue(self.p.locator("#modal").is_visible())
+        self.assertTrue(self.p.locator("#settings-dialog").is_visible())
         self.assertFalse(self.seen)
 
-    def test_upload_blocks_remote_and_does_not_carry_people_to_other_material(self):
+    def test_upload_stays_local_until_authorized_and_keeps_people_separate(self):
         self.p.set_input_files("#file",dict(name="fixture.contra",mimeType="application/json",
                                buffer=json.dumps(dict(format="contra.text/1",pages=PAGES)).encode()))
-        self.p.get_by_text("限本地演练样例").wait_for()
+        self.p.get_by_text("上传演练样例").wait_for()
         self.choose()
-        self.click("apply-engine")
-        self.p.locator("#operror").wait_for()
+        self.apply()
+        self.assertFalse(self.released())
+        self.click("permission")
+        self.p.locator("#modal .target-box").filter(has_text="上传演练样例").wait_for()
+        self.click("confirm")
+        self.p.locator("#modal #operror").wait_for()
         self.assertEqual(self.seen,[("upload",None)])
         self.click("close")
         self.p.locator("#toSandbox").click()
@@ -353,39 +416,76 @@ class BrowserIsolationTest(unittest.TestCase):
         self.p.locator('[data-field=name]').fill("仅限本地的虚构姓名")
         self.p.locator('[data-sd=back]:visible').first.click()
         self.click("sample")
-        self.p.get_by_text("外发演练样例").wait_for()
+        self.p.get_by_text("内置演练样例").wait_for()
+        self.assertFalse(self.released())
         self.p.locator("#toSandbox").click()
         self.p.locator(".sd-root").wait_for()
         self.assertNotIn("仅限本地的虚构姓名",self.p.locator(".sd-root").inner_text())
         self.assertEqual(self.seen,[("upload",None)])
 
-    def test_consent_checked_before_agenda_and_after_board_edit(self):
+    def test_switch_provider_and_material_revoke_permission_without_model_calls(self):
         self.choose()
-        self.click("apply-engine")
-        self.p.locator("#toSandbox").click()
+        self.apply()
+        self.click("permission")
+        self.confirm()
+        self.assertTrue(self.released())
+        self.assertEqual([k for k,_ in self.seen],["permission"])
+        self.choose("compatible")
+        self.p.locator("#api-model").fill(NAME)
+        self.apply()
+        self.assertFalse(self.released())
+        self.click("permission")
+        self.p.locator("#modal .target-box").filter(has_text=OTHER_BASE).wait_for()
+        self.confirm()
+        self.assertTrue(self.released())
+        with self.p.expect_response("**/v6-api/permission"):
+            self.p.set_input_files("#file",dict(name="other.contra",mimeType="application/json",
+                                buffer=json.dumps(dict(format="contra.text/1",pages=PAGES)).encode()))
+        self.p.get_by_text("上传演练样例").wait_for()
+        self.assertFalse(self.released())
+        self.assertEqual([k for k,_ in self.seen],["permission"]*3+["upload","permission"])
+        grants=[v for k,v in self.seen if k=="permission"]
+        self.assertEqual([g["engine"] for g in grants],[OPENAI,OPENAI,COMPATIBLE,COMPATIBLE])
+        self.assertEqual([g["permissions"] for g in grants],[True,False,True,False])
+        self.assertFalse(app.access._registry)
+
+    def test_explicit_agenda_then_revoke_and_reauthorize_after_board_edit(self):
+        self.choose()
+        self.apply()
+        self.click("agenda")
         self.p.locator("#consent-send").wait_for()
         self.click("confirm")
-        self.p.locator("#operror").wait_for()
+        self.p.locator("#modal #operror").wait_for()
         self.assertFalse(self.seen)
         self.confirm()
+        self.p.locator("#actualModel").filter(has_text=SNAPSHOT).wait_for()
+        self.p.locator("#toSandbox").click()
         self.p.locator(".sd-root").wait_for()
-        self.assertEqual([k for k,_ in self.seen],["agenda"])
+        self.assertEqual([k for k,_ in self.seen],["permission","agenda"])
         self.p.locator('[data-sd=person][data-pid=cfo]:visible').first.click()
         self.p.locator('[data-field=name]').fill("模拟财务负责人")
+        self.assertTrue(self.released())
+        with self.p.expect_response("**/v6-api/permission"):
+            self.click("permission")
+        self.p.locator("#progress").wait_for(state="hidden")
+        self.assertFalse(self.released())
         self.p.locator("#enterMeeting").click()
         self.p.locator("#consent-send").wait_for()
-        self.assertEqual([k for k,_ in self.seen],["agenda"])
+        expected=["permission","agenda","permission"]
+        self.assertEqual([k for k,_ in self.seen],expected)
         self.click("close")
-        self.assertEqual([k for k,_ in self.seen],["agenda"])
+        self.assertEqual([k for k,_ in self.seen],expected)
         self.p.locator("#enterMeeting").click()
         self.confirm()
         self.p.get_by_text("模拟模型失败",exact=False).first.wait_for()
         self.assertTrue(self.p.locator(".sd-root").is_visible())
-        self.assertEqual([k for k,_ in self.seen],["agenda","respond"])
+        self.assertEqual([k for k,_ in self.seen],expected+["permission","respond"])
         packet=self.seen[-1][1]
         self.assertEqual(packet["engine"],OPENAI)
         self.assertEqual(packet["pinned"],SNAPSHOT)
         self.assertIs(packet["permissions"],True)
+        self.assertTrue(packet["releaseToken"])
+        self.assertNotEqual(packet["sessionId"],self.seen[1][1]["sessionId"])
         self.assertIn("模拟财务负责人",[p["name"] for p in packet["board"]["people"]])
         self.assertFalse({"images","draft","recording"} & packet.keys())
 
@@ -398,24 +498,31 @@ class BrowserIsolationTest(unittest.TestCase):
         self.p.set_viewport_size(dict(width=320,height=580))
         self.choose()
         check_bounds()
-        self.click("apply-engine")
+        self.apply()
         self.p.locator("#toSandbox").click()
-        check_bounds()
-        self.confirm()
         self.p.locator(".sd-root").wait_for()
+        self.assertFalse(self.seen)
         for width in (320,390,780,960,1280):
             self.p.set_viewport_size(dict(width=width,height=760))
-            self.p.wait_for_function("() => document.querySelectorAll('.sd-link').length===3")
+            if width in (320,390):
+                # The compact layout lists the four seats. Relationships open in the inspector.
+                self.p.locator(".sd-map.sd-list .sd-person").nth(3).wait_for()
+            else:
+                self.p.wait_for_function("() => document.querySelectorAll('.sd-link').length===4")
+            self.assertEqual(self.p.locator(".sd-map .sd-person").count(),4)
             check_bounds()
         self.p.set_viewport_size(dict(width=390,height=844))
         self.p.locator('[data-sd=person][data-pid=cfo]:visible').first.click()
+        self.p.locator('[data-sd=tab][data-tab=links]').click()
+        self.assertEqual(self.p.locator(".sd-relationship").count(),3)
+        check_bounds()
         self.p.locator('[data-sd=tab][data-tab=power]').click()
         self.p.locator('[data-param=powers][data-topic=scope]').select_option("advise")
         check_bounds()
         self.p.locator("#enterMeeting").click()
         self.p.locator("#consent-send").wait_for()
         check_bounds()
-        self.assertEqual([k for k,_ in self.seen],["agenda"])
+        self.assertFalse(self.seen)
 
 
 if __name__ == "__main__":

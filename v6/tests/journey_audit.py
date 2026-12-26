@@ -13,7 +13,7 @@ import sys
 from lxml import html
 
 TOPICS = ('scope','system','staffing','value','mandate')
-SAMPLE = dict(zip(TOPICS, [[2,3],[4,5],[6,7],[8,9],[10]]))
+SAMPLE = dict(zip(TOPICS, [[3,4,5,6,7],[10,11,12,13],[8,9,7],[14,2,9],[15,16,6]]))
 UPLOAD = dict(zip(TOPICS, [[1],[3],[2],[4],[5]]))
 
 
