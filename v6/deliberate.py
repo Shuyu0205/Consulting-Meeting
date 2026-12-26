@@ -624,6 +624,7 @@ def _update(ctx: J, j: J, s: J, positions: list[J]) -> list[J]:
         correction = j["kind"]=="correction"
         reason = last[pid]["reason"]
         after=before
+        signal="unchanged"
         if j["kind"]=="conflict":
             # One disputed fact is a reason to pause the motion. It is
             # not a reason to simulate everyone changing their mind.
@@ -651,7 +652,7 @@ def _update(ctx: J, j: J, s: J, positions: list[J]) -> list[J]:
                 if bounded and match:
                     after=min(2,after+1)
                 reason = "此前的说法已明确更正，原有疑点撤下。"
-        elif j["kind"]=="pending" and (s["progress"] or _hit(r"保留意见|我收回|待确认|暂时不回答|暂时不承诺|先搁置|稍后|留待|再谈|另行讨论|能先谈|补充说明",t)):
+        elif j["kind"]=="pending" and (s["progress"] or s["hold"] or _hit(r"尚不清楚|还不确定|需要确认|无法判断|暂时无法|待核实|没有依据|没有把握|暂无依据|保留意见|我收回|待确认|暂时不回答|暂时不承诺|先搁置|稍后|留待|再谈|另行讨论|能先谈|补充说明",t)):
             if owner:
                 reason = "保留尚未核实的前提，等待后续依据。"
         elif (s["ask"] or s["clarifying"]) and j["kind"]=="pending":
@@ -677,9 +678,10 @@ def _update(ctx: J, j: J, s: J, positions: list[J]) -> list[J]:
                 after = max(before,min(1,before+1))
                 reason = "“"+_clip(match or j["action"] or t,32)+"”回应了部分顾虑，尚待验证。"
             elif owner and (s["thin"] or _hit(_HYPE,t)):
+                signal="unanswered"
                 after = max(-2,before-1)
                 reason = "方向还不足以取舍。我仍想确认“"+_clip(p["concerns"],46).rstrip("？?")+"”。"
-        result.append({"id":pid,"support":after,"reason":reason})
+        result.append({"id":pid,"support":after,"reason":reason,"signal":signal})
     return result
 
 
@@ -812,6 +814,10 @@ def _speaker(ctx: J, positions: list[J], topic: str, mode: str) -> tuple[J,str]:
         role = {"approve":2.6,"consent":2.3,"advise":.3,"inform":-3}.get(power,0)
         s = weight*1.8 + role + focused*2.8 + (1.3 if board["highest"]==pid and power=="approve" else 0)
         s += max(-support,0)*2.2 + (0.75 if support==2 else 0)
+        # Reduced confidence prioritises verification, never grants a vote.
+        if mode not in ("counter","close") and (focused or power=="consent") and any(
+                turn["prompt"]["topic"]==topic for turn in ctx["turns"]):
+            s += max(-scores[pid].get("trust",0),0)*1.8
         s += link - min(2,heard[pid])*1.8
         if mode in ("outstanding","conflict"):
             s += 3 if pid==last else 0
@@ -1395,6 +1401,8 @@ def simulate(ctx: J) -> J:
                         [],action,limit)
             sig={"ask":_ask(text)}
         pos=_assess_item(ctx,pos,judgment,sig)
+        from .presence import annotate
+        annotate(ctx,pos,judgment,False)
         decision=decide(ctx["board"],k,pos,judgment)
         if judgment["kind"]!="conflict" and _open_errors(ctx,k,judgment):
             decision={"label":"旧陈述待核","code":"hold"}

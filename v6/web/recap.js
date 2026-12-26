@@ -1,4 +1,5 @@
-import {esc as h,icon as ic,btn as b,pp,evimg,person,chip,pad,stance,power,levels,labels,download} from './ui.js';
+import {esc as h,icon as ic,btn as b,pp,evimg,person,pad,stance,power,levels,labels,download} from './ui.js';
+import {portrait,trust,moved,movement} from './presence.js';
 
 const role=(s,id)=>person(s.board,id);
 const named=(s,id)=>role(s,id)?.name||'待核角色';
@@ -17,8 +18,10 @@ export function historyLines(s,reverse=false,open=false,print=false){
   const kind=u.respondingTo?'顾问接话':u.manual?'顾问换题':!previous?'自动开场':previous.topic!==ask.topic?'自动转场':previous.speaker!==ask.speaker?'自动接话':'继续追问';
   const past=(i?s.turns[i-1].result:s.opening).positions;
   const why=u.result.positions.map(z=>{
-   const old=past.find(p=>p.id===z.id).support;
-   return `<p><b>${h(named(s,z.id))}</b>　${old!==z.support?levels[old+2]+' → ':''}${levels[z.support+2]}${z.issue&&z.issue!=='unassessed'?' · 对这一事项'+h(itemView[z.issue]):''}　${h(z.reason)}</p>`
+   const before=past.find(p=>p.id===z.id),old=before.support;
+   const credibility=Number.isInteger(z.trust)?` · ${trust(before)===trust(z)?'':trust(before)+' → '}${trust(z)}`:'';
+   const detail=(z.trustReason&&z.trustReason!==z.reason&&before.trust!==z.trust?'　'+h(z.trustReason):'')+(z.answerQuote?'　回应原话「'+h(z.answerQuote)+'」':'');
+   return `<p><b>${h(named(s,z.id))}</b>　${old!==z.support?levels[old+2]+' → ':''}${levels[z.support+2]}${credibility}${z.issue&&z.issue!=='unassessed'?' · 对这一事项'+h(itemView[z.issue]):''}　${h(z.reason)}${detail}</p>`
   }).join('');
   const resolved=fixed.has(seq);
   return `<div class="entry">
@@ -68,24 +71,44 @@ function cases(s){
 }
 function participant(s,p,i,print){
  const lines=s.turns.map((u,j)=>({seq:j+1,...u.result.positions.find(v=>v.id===p.id)})),last=lines.at(-1);
- const moves=lines.filter((x,j)=>x.support!==(j?lines[j-1].support:p.support)),v=s.report.analysis?.viewpoints.find(a=>a.id===p.id);
- const spoke=s.turns.some(t=>t.prompt.speaker===p.id||t.result.reactions.some(r=>r.id===p.id));
+ const initial=s.opening.positions.find(z=>z.id===p.id),fixed=repairs(s);
+ const before=x=>lines[x.seq-2]||initial;
+ const moves=lines.filter(x=>moved(before(x),x));
+ const v=s.report.analysis?.viewpoints.find(a=>a.id===p.id&&!a.turns.some(n=>fixed.has(n)));
+ const spoke=s.opening.next.speaker===p.id||s.switches.some(t=>t.to.speaker===p.id)||
+  s.turns.some(t=>t.prompt.speaker===p.id||t.result.next.speaker===p.id||t.result.reactions.some(r=>r.id===p.id));
  const weight=x=>{
  const t=s.turns[x.seq-1],k=t.prompt.topic;
- if(repairs(s).has(x.seq))return -1;
+ if(fixed.has(x.seq))return -1;
  return (p.focus.includes(k)?4:0)+p.influence[k]+(p.powers[k]==='consent'?2:0)+(t.prompt.speaker===p.id?1:0)+(['reserved','open'].includes(x.issue)?1:0)+(moves.includes(x)?1:0)
  };
  const current=lines.filter((x,i)=>!s.turns.slice(i+1).some(t=>t.prompt.topic===s.turns[i].prompt.topic));
  const evidence=[...current].reverse().sort((a,b)=>weight(b)-weight(a))[0],turn=s.turns[evidence.seq-1];
  const specific=turn.result.reactions.find(m=>m.id===p.id)?.text;
  const key=turn.prompt.topic;
- return `<div class="perspective"><div class="identity">${chip(p,i)}<strong>${h(p.name)}</strong><span>${h(p.title)}</span></div>
- <div class="stances">${stance(p.support)}　→　${stance(last.support)}</div>
+ const closing=turn===s.turns.at(-1)&&turn.result.next.phase==='wrap'&&turn.result.next.speaker===p.id?turn.result.next.text:'';
+ const opinion=v?.opinion||(weight(evidence)<0?'早前的陈述已撤回，仍须确认意见。':closing||(turn.result.judgment.resolves.length?evidence.reason:specific||evidence.reason));
+ const trustBasis=last.trustReason&&last.trustReason!==opinion&&last.trustReason!==p.concerns?last.trustReason:'';
+ const initialConcern=[opinion,trustBasis].some(text=>text.includes(p.concerns))?'':p.concerns;
+ return `<div class="perspective"><div class="identity">${portrait(i,last)}<strong>${h(p.name)}</strong><span>${h(p.title)}</span></div>
+ <div class="stances">方案立场　${p.support!==last.support?stance(p.support)+' → ':''}${stance(last.support)}</div>
+ ${Number.isInteger(last.trust)?`<div class="review-trust" data-id="${h(p.id)}" data-trust="${h(last.trust)}"><b>对顾问的信任　${trust(last)}</b>
+ ${trustBasis?`<span>${h(trustBasis)}</span>`:''}</div>`:''}
  <div class="fine">${spoke?'会中有模拟发言':'未直接发言，按会前档案推演'} · ${v?'依据发言 '+v.turns.join('、'):h(tt(s,key))+' · 发言 '+evidence.seq}</div>
- <p>${h(v?.opinion||(weight(evidence)<0?'早前的陈述已撤回，仍须确认意见。':turn.result.judgment.resolves.length?evidence.reason:specific||evidence.reason))}</p>
- ${prose(v?'下次沟通':'会前顾虑',v?.talk||p.concerns)}
- ${moves.length?`<details ${print?'open':''}><summary>查看 ${moves.length} 次立场变化</summary>${moves.map(x=>`<p class="fine">发言 ${x.seq} · ${levels[x.support+2]}　${h(x.reason)}</p>`).join('')}</details>`:''}
+ ${opinion===closing?prose('收场发言',opinion):opinion===p.concerns?prose('会前顾虑',opinion):`<p>${h(opinion)}</p>`}
+ ${v?prose('下次沟通',v.talk):prose('会前顾虑',initialConcern)}
+ ${moves.length?`<details ${print?'open':''}><summary>立场与信任的变化 · ${moves.length} 次</summary>${moves.map(x=>{
+  const a=before(x),reason=[a.support!==x.support?x.reason:'',a.trust!==x.trust?x.trustReason:''].filter(Boolean);
+  return `<p class="fine"><b>发言 ${x.seq}${fixed.has(x.seq)?' · 已更正，见发言 '+fixed.get(x.seq):''}</b><br><span class="review-shift">${movement(a,x)}</span><br>${h([...new Set(reason)].join(' ')||x.reason)}</p>`
+ }).join('')}</details>`:''}
  </div>`
+}
+function engineDetails(x){
+ const t=x.tokens||{};
+ const time=Number.isFinite(x.elapsedMs)?(x.elapsedMs/1000).toFixed(1)+' 秒':'';
+ const counts=Number.isInteger(t.input)&&Number.isInteger(t.output)?
+  '输入 '+t.input+' / 输出 '+t.output+' token'+(Number.isInteger(t.reasoning)?'（含推理 '+t.reasoning+'）':''):'';
+ return [x.requested+' → '+x.actual,x.base,time,counts].filter(Boolean).join(' · ')
 }
 function report(s,print=false){
  const rows=cases(s),held=rows.flatMap(x=>x.held),ready=rows.filter(x=>x.can),a=s.report.analysis;
@@ -104,7 +127,7 @@ function report(s,print=false){
  return `<div class="recap">
  <div class="recap-hero"><div class="sup">你离场后　/　会谈复盘　·　模拟评议</div><h1>${h(headline)}</h1>
  <p>${h(memo)}</p><div class="metadata">${h(s.deck.name)}　　 ${scope} · ${h(mode)}</div></div>
- <p class="fine disclosure">立场、发言与权责均为模拟，不构成实际授权。自动提出换题 ${auto} 次，实际接续 ${accepted} 次。顾问主动换题 ${manual} 次，接续补充 ${picked} 次。${s.draft.trim()?'未提交的草稿未进入会议记录。':''}</p>
+ <p class="fine disclosure">立场、信任、发言与权责均为模拟，不构成实际授权。自动提出换题 ${auto} 次，实际接续 ${accepted} 次。顾问主动换题 ${manual} 次，接续补充 ${picked} 次。${s.draft.trim()?'未提交的草稿未进入会议记录。':''}</p>
  <section><div class="sup">会谈目标</div><p class="goalout">${h(s.goal)}</p>
  ${risk?`<aside>${prose('优先处理',risk)}</aside>`:''}
  <h2>哪些事能往前走</h2>${issueGrid(s,print)}
@@ -115,7 +138,7 @@ function report(s,print=false){
  ${r.held.length?prose('待核',r.held.map(u=>'发言 '+u.seq+'　'+u.result.judgment.reading).join('\\n')):''}
  <div class="authority-row">权限要求　·　需批准　${h(names('approve')||'场外')}　·　需专业同意　${h(names('consent')||'无指定')}　·　发言 ${r.all.map(u=>u.seq).join('、')}</div></div>`}).join('')}
  ${unspoken.length?`<p class="fine">尚未讨论　${h(unspoken.map(t=>t.title).join('、'))}</p>`:''}</section>
- ${showComparison(s,print)}<section><h2>门关上之后</h2><div class="views">${s.board.people.map((p,i)=>participant(s,p,i,print)).join('')}</div></section>
+ ${showComparison(s,print)}<section><h2>门关上之后</h2><p class="fine">立场反映对方案的支持程度，信任反映对顾问陈述的判断。两者都不改变批准权。</p><div class="views">${s.board.people.map((p,i)=>participant(s,p,i,print)).join('')}</div></section>
  <section><h2>下一次怎么谈</h2>
  ${rows.map(r=>`<div class="editline"><div class="between"><h3>${h(r.label)}</h3>${onPage([r.page],print)}</div>
  ${r.quote?`<blockquote>${h(r.quote.quote)}</blockquote>`:''}${prose('沟通',r.talk)}${prose('改页',r.edit)}</div>`).join('')}
@@ -131,7 +154,8 @@ function report(s,print=false){
  <p>最高决策人　${h(named(s,s.board.highest)==='待核角色'?'场外决策':named(s,s.board.highest))}</p>
  ${s.board.people.map(p=>prose(p.name+' · '+p.title,p.boundary||'未另列边界')).join('')}
  ${s.proposalBasis?prose('沙盘来源','初稿曾使用 '+s.proposalBasis.engine.actual+' 生成职能建议。实际参会人和授权以最终设置为准。'):''}
- ${s.modelRecord.map(x=>prose(x.what,x.live?x.requested+' → '+x.actual+' · '+x.base:mode)).join('')}
+ ${s.modelRecord.map(x=>prose(x.what,x.live?engineDetails(x):mode)).join('')}
+ ${s.modelRecord.some(x=>x.live)?'<p class="fine">这里只列写入本场的成功请求。连接测试、取消和校验未通过的请求可能另行计费，以服务商账单为准。</p>':''}
  <p class="fine">材料指纹　${h(s.deck.sha)}</p></details></section>
  ${print?`<section><h2>核查页附录</h2>${sourceNos.map(n=>`<figure id="source-${n}"><h3>P${n}　${h(s.deck.pages[n-1].title)}</h3>${evimg(s.deck,n)||`<p>${h(s.deck.pages[n-1].text)}</p>`}</figure>`).join('')}</section>`:''}
  </div>`
@@ -143,7 +167,7 @@ export function showReport(root,s){
 export function exportReport(s,ext){
  const stem=s.deck.name.replace(/[\\/:*?"<>|]/g,' ').slice(0,55)+' · '+(ext==='md'?'修订清单':'你离场后');
  if(ext==='html'){
-  const styles=[...document.styleSheets].filter(st=>st.href&&/\/(main|recap)\.css$/.test(st.href)).flatMap(st=>[...st.cssRules].map(r=>r.cssText)).join('\n');
+  const styles=[...document.styleSheets].filter(st=>st.href&&/\/(main|recap|presence)\.css$/.test(st.href)).flatMap(st=>[...st.cssRules].map(r=>r.cssText)).join('\n');
   download(stem+'.html',`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';base-uri 'none';form-action 'none'"><title>${h(stem)}</title><style>${styles}</style><main class="review offline">${report(s,true)}</main></html>`,'text/html;charset=utf-8')
  }else{
   download(stem+'.md',revisionList(s),'text/markdown;charset=utf-8')
@@ -210,7 +234,7 @@ function groundedRevision(s,k,active,ref,latest){
 
 
 export function exportTranscript(s){
- const header=['CONTRA 6.0　会谈实录 · 模拟会议','材料　'+s.deck.name,'目标　'+s.goal,
+ const header=['CONTRA 6.1　会谈实录 · 模拟会议','材料　'+s.deck.name,'目标　'+s.goal,
   '以下仅导出已提交的内容，没有请求新的推理。','推理方式　'+(s.pinned|| (s.deck.synthetic?'离线演示':'本地资料引导')),
   '模拟观点不构成任何实际决定。'];
  const body=s.turns.map((u,i)=>{

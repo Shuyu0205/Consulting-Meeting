@@ -1,12 +1,13 @@
-import {$,esc as h,icon as ic,btn as b,mini,pp,evimg,person,pad,levels,power,labels,stance,change,chip,timeLabel,toast,modal,close,download,api,storage} from './ui.js';
+import {$,esc as h,icon as ic,btn as b,mini,pp,evimg,person,pad,power,labels,stance,chip,timeLabel,toast,modal,close,download,api,storage} from './ui.js';
 import {mountSandbox,presetBoard,validateBoard} from './sandbox.js';
 import {showReport,exportReport,historyLines,issueGrid,exportTranscript} from './recap.js';
+import {portrait,seat,speakerLine,inspectSeats,trust,preview,moved,movement} from './presence.js';
 
 const root=$('#main'),dlg=$('#modal');
 const newId=()=>globalThis.crypto.randomUUID?.()||String(Date.now())+Math.random().toString(36).slice(2);
 const defaults={provider:'demo',model:'',credential:'',base:''};
 const sampleGoal='决定海川制造和望岚商贸各自先试什么，明确南京中心的承接条件与本期投资边界。';
-let S=null,cap={},step=0,freeSand=null,inFlight=null,dialogKey='',previewPage=1,large=1,recognizer=null,voiceMsg='',heard='',lastSpoken='',noteDraft=null,showHelp=false,oldDialog='',dirty=false;
+let S=null,cap={},step=0,freeSand=null,inFlight=null,dialogKey='',previewPage=1,large=1,recognizer=null,showPreview=null,voiceMsg='',heard='',lastSpoken='',noteDraft=null,showHelp=false,oldDialog='',dirty=false;
 let counterDraft=null, tableProposal=null;
 let endAction=null, tested='', unconfirmed='',lastMenu='', modelCandidate=null;
 const who=id=>person(S.board,id), focus=id=>S.topics.find(t=>t.id===id),q=()=>S.pickup||S.current?.next;
@@ -24,10 +25,10 @@ function badge(){
 }
 function chrome(){
  const steps=['会前准备','参会沙盘','正式会议','离场复盘'];
- $('#bar').innerHTML=`<div class="rail"><button class="brand" data-act="home" title="筹备新会谈"><img src="/v6/mark.svg" alt="">CONTRA<small>6.0</small></button>
+ $('#bar').innerHTML=`<div class="rail"><button class="brand" data-act="home" title="筹备新会谈"><img src="/v6/mark.svg" alt="">CONTRA<small>6.1</small></button>
  <nav aria-label="会谈阶段">${steps.map((s,i)=>b('step:'+i,s,'navitem',`${step===i?'aria-current="step"':''} ${(i===3&&!S.turns.length||i===2&&step===0&&!q())?'disabled':''}`)).join('')}</nav>
  <div class="tools">${badge()}${mini('library','history','我的会谈','id="library"')}${mini('save','save',S.current?'保存本场到当前浏览器':'保存会前草稿到当前浏览器')}</div></div>`;
- $('#bottom').innerHTML=`<span>CONTRA 6.0 <i></i> ${remote()?(S.pinned?'外部模型 · '+h(S.pinned):'外部模型待调用'):(S.deck.synthetic?'规则推演 · 未调用 GPT':'本地资料引导 · 未调用 GPT')} <i></i> 发言与立场均为模拟</span>`;
+ $('#bottom').innerHTML=`<span>CONTRA 6.1 <i></i> ${remote()?(S.pinned?'外部模型 · '+h(S.pinned):'外部模型待调用'):(S.deck.synthetic?'规则推演 · 未调用 GPT':'本地资料引导 · 未调用 GPT')} <i></i> 发言与立场均为模拟</span>`;
 }
 function render(scroll=true){
  if(freeSand){freeSand();freeSand=null}
@@ -35,7 +36,7 @@ function render(scroll=true){
  if(dlg.open)close();dialogKey='';chrome();
  root.className=['preflight','sand','meeting','review'][step];
  document.body.dataset.stage=String(step);
- document.title=['会前准备','参会沙盘','正式会议','你离场后'][step]+' · CONTRA 6.0';
+ document.title=['会前准备','参会沙盘','正式会议','你离场后'][step]+' · CONTRA 6.1';
  root.innerHTML='';
  if(step===0)prep();
  else if(step===1){freeSand=mountSandbox(root,{board:structuredClone(S.board),topics:S.topics,discussion:S.discussion,goal:S.goal,onChange:board=>{
@@ -168,39 +169,129 @@ function setTopics(){
 }
 
 
+let modelRevision=0;
+function providerLabel(m){
+ return m.provider==='openai'?'OpenAI':m.provider==='compatible'?m.base:'本地'
+}
+function modelSignature(m){return JSON.stringify([m.provider,m.base,m.credential,m.model])}
 function settings(m=S.engine){
  if(!cap.providers?.length)return toast('正在读取服务端凭证状态，请稍后重试。');
- dialogKey='settings';modelCandidate={...m};
+ dialogKey='settings';modelCandidate={...m};modelRevision++;
  const frozen=!!q(),selected=m.provider,yes=selected!=='demo';
  const profiles=cap.providers.filter(p=>p.provider===selected);
- const profile=profiles.find(p=>p.credential===m.credential)||profiles[0];
- const input=(title,id,v,attrs='')=>`<label class="stack">${title}<input id="${id}" autocomplete="off" value="${h(v)}" ${frozen?'readonly':''} ${attrs}></label>`;
- modal('推理与连接',`<div class="engine-picker">${[['openai','OpenAI GPT'],['compatible','其他服务'],['demo',S.deck.synthetic?'离线演示':'本地引导']].map(([k,title])=>b('engine:'+k,title,'',`aria-pressed="${k===selected}" ${frozen?'disabled':''}`)).join('')}</div>
- ${frozen?`<p class="notice">本场已锁定推理方式。最近一次调用　<b>${h(engineText())}</b>。更换模型需要另开会议。</p>`:''}
+ const profile=m.credential?profiles.find(p=>p.credential===m.credential):profiles[0];
+ const input=(title,id,v,attrs='')=>`<label class="stack">${title}<input id="${id}" autocomplete="off" spellcheck="false" value="${h(v)}" ${frozen?'readonly':''} ${attrs}></label>`;
+ const state=remote()?(S.pinned?'已调用':'待调用'):'当前';
+ const test=profile?.configured&&tested.signature===modelSignature(m)?tested.label:'尚未测试推理';
+ modal('推理与连接',`<style>
+ .provider-settings .stack.api-form{gap:11px}
+ .provider-settings .api-form .notice{font-size:12px;padding:10px 13px}
+ .provider-settings .endpoint{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px}
+ .provider-settings .catalog{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+ .provider-settings .stack{min-width:0}.provider-settings .fine{overflow-wrap:anywhere;margin:0}
+ .provider-settings .active-engine{margin:0 0 14px;color:var(--green)}
+ .provider-settings #probe-info{flex:1;min-width:130px}
+ .provider-settings .endrow{margin-top:14px}
+ @media(max-width:590px){.provider-settings .endpoint{grid-template-columns:minmax(0,1fr)}}
+ </style>
+ <p class="fine active-engine">${state}　<b>${h(providerLabel(S.engine))} · ${h(engineText())}</b>${frozen?'　已锁定本场推理方式':''}</p>
+ <div class="engine-picker">${[['openai','OpenAI GPT'],['compatible','其他服务'],['demo',S.deck.synthetic?'离线演示':'本地引导']].map(([k,title])=>b('engine:'+k,title,'',`aria-pressed="${k===selected}" ${frozen?'disabled':''}`)).join('')}</div>
  ${yes?`<div class="stack api-form">
- <p class="fine">${selected==='openai'?'使用 Responses API。模型别名会显示实际返回的版本。':'采用兼容 OpenAI Chat Completions 的 JSON 服务。'}</p>
- ${input('模型标识','api-model',m.model|| (selected==='openai'?cap.default:''),'maxlength="99" placeholder="提供方的模型 ID"')}
+ <div class="endpoint">
  ${input('服务地址','api-base',m.base||profile?.base||'',(selected==='openai'?'readonly ':'')+'maxlength="260" placeholder="https://服务商域名/v1"')}
- <label class="stack">服务端凭证<select id="api-alias" ${frozen?'disabled':''}>${profiles.length?profiles.map(p=>`<option value="${h(p.credential)}" ${profile===p?'selected':''}>${h(p.credential)} · ${p.configured?'已配置':'未配置'}</option>`).join(''):'<option value="">没有已绑定的地址与凭证</option>'}</select></label>
- <div class="notice" id="cred-note">${selected==='openai'?'通过 OpenAI 安全设置或服务端环境变量配置 OPENAI_API_KEY。浏览器无法读取密钥。':'在服务端配置同名的 CONTRA_TEAM_BASE_URL 与 CONTRA_TEAM_API_KEY，保存后刷新。地址只允许配对的 HTTPS 服务。'} 连接测试只发送一条虚构探针，可能消耗服务额度。</div>
- <div class="between">${b('probe','测试连接','secondary','id="probe"')}<span id="probe-info" class="fine">${h(tested&&tested===JSON.stringify(m)?'连接测试成功':'未发起本次测试')}</span></div>
- <p class="fine">${authorized()?'开始前会再次确认允许发送的内容。':'当前文件未授权外发，无法使用外部推理。'}</p></div>`:
+ <label class="stack">服务端凭证别名<select id="api-alias" ${frozen?'disabled':''}>
+ <option value="" disabled ${!profile?'selected':''}>尚无配对凭证</option>
+ ${profiles.map(p=>`<option value="${h(p.credential)}" ${profile===p?'selected':''}>${h(p.credential)} · ${p.configured?'已配置':'未就绪'}</option>`).join('')}</select></label>
+ </div>
+ <div class="notice" id="cred-note">${selected==='openai'?'OpenAI Responses API · 密钥通过服务端 OPENAI_API_KEY 配置。':'兼容 Chat Completions 的 JSON 服务。请在服务端配对配置 CONTRA_TEAM_BASE_URL 与独立的 CONTRA_TEAM_API_KEY，重新打开设置后生效。'}请勿在页面输入密钥。</div>
+ ${frozen?'':`<div class="stack">
+ <div class="catalog"><select id="model-list" aria-label="服务商模型列表" disabled><option value="">可从列表选择，也可直接手填</option></select>
+ ${b('fetch-models','获取模型','secondary','id="fetch-models"')}</div>
+ <span class="fine" role="status" id="list-info">仅查询此凭证可见的模型。列表不代表推理可用。</span>
+ </div>`}
+ ${input('模型 ID','api-model',m.model|| (selected==='openai'?cap.default:''),'maxlength="99" placeholder="手填服务商提供的模型 ID"')}
+ <div class="between">${b('probe','测试连接','secondary','id="probe"')}<span role="status" id="probe-info" class="fine">${h(test)}</span></div>
+ <p class="fine">测试只发送一次虚构推理请求，可能计费。${authorized()?'会谈内容另行授权。':'当前文件未授权外发，无法使用外部推理。'}</p></div>`:
  `<div class="notice"><b>${S.deck.synthetic?'内置案例 · 可解释的规则推演':'上传方案 · 有限的本地资料引导'}</b><p>${S.deck.synthetic?'由本工作区的规则引擎模拟提问、判断与立场变化，适合走查流程。':'可翻页、核注、组织议题、记录意见和导出复盘。当前不会对陌生方案作出模型级事实裁定。'} 不会调用 GPT 或上版推理模型，也不会发送到外部服务。</p></div>`}
- <div class="endrow">${b('close',frozen?'关闭':'取消','secondary')}${frozen?'':b('apply-engine',yes?'选择此模型':'使用此方式','primary')}</div>`,'compact')
+ <div class="endrow">${b('close',frozen?'关闭':'取消','secondary')}${frozen?'':b('apply-engine',yes?'选择此模型':'使用此方式','primary')}</div>`,'provider-settings')
 }
-function config(){
+function config(discover=false){
  if(modelCandidate.provider==='demo')return {...defaults};
- const engine={provider:modelCandidate.provider,model:$('#api-model').value.trim(),base:$('#api-base').value.trim().replace(/\/$/,''),credential:$('#api-alias').value};
- if(!engine.model||!engine.base||!engine.credential)throw Error('请填写模型，并在服务端完成地址和凭证配对。');
- if(!cap.providers.some(p=>p.credential===engine.credential&&p.base===engine.base))throw Error('服务地址与凭证未配对。不会向其他地址发送密钥。');
+ const engine={provider:modelCandidate.provider,model:discover?'':$('#api-model').value.trim(),base:$('#api-base').value.trim().replace(/\/$/,''),credential:$('#api-alias').value};
+ if(!engine.base||!engine.credential)throw Error('请先在服务端完成地址和凭证配对。');
+ if(!cap.providers.some(p=>p.provider===engine.provider&&p.credential===engine.credential&&p.base===engine.base))throw Error('服务地址与凭证未配对。不会向其他地址发送密钥。');
+ if(!discover&&!/^[a-zA-Z0-9][a-zA-Z0-9:/._@-]{0,98}$/.test(engine.model))throw Error('请选择或手填服务商提供的模型 ID。');
  return engine
 }
+function resetCatalog(prompt){
+ const list=$('#model-list');
+ list.replaceChildren(new Option(prompt,''));list.disabled=true;
+}
+function describeCatalog(){
+ const list=$('#model-list'),chosen=$('#api-model').value.trim();
+ if(list.disabled)return;
+ list.value=chosen;
+ const missing=!!chosen&&list.selectedIndex<0;
+ if(missing)list.selectedIndex=0;
+ $('#list-info').textContent=(list.dataset.partial==='true'?'已显示部分模型。':'')+
+  (missing?'所填 ID 未在列表内，已保留输入。':'已获取模型列表。')+'列表查询不验证推理能力。';
+}
+function invalidateModel(el){
+ modelRevision++;tested='';$('#operror')?.remove();
+ $('#probe-info').textContent='设置已变化，请重新测试';
+ if(el.id==='api-alias'||el.id==='api-base'){
+  const profiles=cap.providers.filter(p=>p.provider===modelCandidate.provider);
+  if(el.id==='api-alias')$('#api-base').value=profiles.find(p=>p.credential===el.value)?.base||'';
+  else{
+   const matches=profiles.filter(p=>p.base===el.value.trim().replace(/\/$/,''));
+   const alias=$('#api-alias');
+   if(!matches.some(p=>p.credential===alias.value))alias.value=matches.length===1?matches[0].credential:'';
+  }
+  $('#api-model').value='';
+  resetCatalog('服务已变化，请重新获取');
+  $('#fetch-models').textContent='获取模型';
+  $('#list-info').textContent='更换服务需要独立配对的凭证。';
+ }else{
+  if(el.id==='model-list'&&el.value)$('#api-model').value=el.value;
+  describeCatalog()
+ }
+}
+async function fetchModels(){
+ const m=config(true),revision=modelRevision;
+ const info=$('#list-info'),list=$('#model-list');
+ resetCatalog('正在获取模型…');info.textContent='只查询当前服务的模型目录。';
+ return work('正在查询模型列表…',async signal=>{
+  try{
+   const data=await api('models',m,signal);
+   if(revision!==modelRevision)return;
+   if(data.provider!==m.provider||data.base!==m.base||data.credential!==m.credential||!Array.isArray(data.models))throw Error('模型列表与当前服务不匹配，请重新获取。');
+   const ids=data.models;
+   resetCatalog(ids.length?'选择模型 · '+ids.length+' 个':'列表为空，可手填模型 ID');
+   for(const id of ids)list.add(new Option(id,id));
+   list.disabled=!ids.length;
+   list.dataset.partial=String(!!data.truncated);
+   $('#fetch-models').textContent='刷新列表';
+   if(ids.length)describeCatalog();else info.textContent='此凭证下未发现可列出的模型，可手填 ID 测试。';
+  }catch(e){
+   if(revision!==modelRevision)return;
+   resetCatalog('可直接手填模型 ID');info.textContent=e.name==='AbortError'?'已取消读取。':e.message;
+  }
+ })
+}
 async function probe(){
- const m=config();tested='';$('#probe-info').textContent='未验证';
+ const m=config(),revision=modelRevision;tested='';$('#probe-info').textContent='正在测试…';
  return work('只发送连接测试，不携带会谈材料…',async signal=>{
-  const x=await api('probe',m,signal);tested=JSON.stringify(m);
-  $('#probe-info').textContent='实际返回 · '+x.actual;
-
+  try{
+   const x=await api('probe',m,signal);
+   if(revision!==modelRevision)return;
+   if(!x.live||x.provider!==m.provider||x.base!==m.base||x.requested!==m.model||!x.actual)throw Error('服务回报与本次请求不一致。');
+   tested={signature:modelSignature(m),label:'测试成功 · '+providerLabel(m)+' · '+x.actual+(x.elapsedMs?' · '+(x.elapsedMs/1000).toFixed(1)+' 秒':'')};
+   $('#probe-info').textContent=tested.label;
+  }catch(e){
+   if(revision!==modelRevision)return;
+   $('#probe-info').textContent=e.name==='AbortError'?'已取消测试，已发出的请求仍可能计费。':'推理测试失败';
+   throw e
+  }
  })
 }
 function applyEngine(){
@@ -298,12 +389,9 @@ function notes(){
 
 
 function position(id){return S.current.positions.find(p=>p.id===id)}
-function actor(p){return chip(p,S.board.people.findIndex(x=>x.id===p.id))}
-function sign(id){
- const now=position(id).support;
- const then=(S.turns.at(-2)?.result||S.opening).positions.find(x=>x.id===id)?.support??now;
- return change(then,now)
-}
+const seatIndex=p=>S.board.people.findIndex(x=>x.id===p.id);
+const animated=new WeakSet();
+function actor(p){return portrait(seatIndex(p),position(p.id))}
 function seatNavigation(){
  const el=$('.seats'),nav=$('#seatScroll');
  if(!el||!nav)return;
@@ -313,9 +401,22 @@ function seatNavigation(){
  nav.querySelector('[data-act="prev-seat"]').disabled=el.scrollLeft<1;
  nav.querySelector('[data-act="next-seat"]').disabled=el.scrollLeft>=width-1;
 }
-window.addEventListener('resize',seatNavigation);
+function focusSeat(){
+ const seats=$('.seats'),talking=$('.seat.talking');
+ if(talking&&seats.scrollWidth>seats.clientWidth){
+  const shift=talking.getBoundingClientRect().left-seats.getBoundingClientRect().left;
+  if(shift<0||shift+talking.offsetWidth>seats.clientWidth){
+   seats.scrollLeft+=shift-seats.clientWidth/2+talking.offsetWidth/2
+  }
+ }
+ seatNavigation()
+}
+window.addEventListener('resize',focusSeat);
 function meeting(){
  const curr=S.current,ask=q(),p=who(ask.speaker),topic=focus(ask.topic);
+ const past=(S.turns.at(S.manual?-1:-2)?.result||S.opening).positions;
+ const animate=curr===latest()?.result&&!animated.has(curr);
+ animated.add(curr);
  root.innerHTML=`<div class="meeting-head between"><div class="actions subject">
  ${b('agenda-list',h(topic.title)+ic('down',16),'subject-button','id="agenda"')}<span>${h(S.deck.name)}</span></div>
  <div class="actions">${b('timeline',ic('history')+'会谈轨迹','plain','id="trail"')}${b('rights',ic('people')+'立场与权责','plain','id="rights"')}
@@ -325,11 +426,12 @@ function meeting(){
  ${latest()?`<div class="checkpoint">
  <div class="between"><span>${h(focus(latest().prompt.topic).title)}　·　${h(latest().result.decision.label)}</span>${b('timeline','查看依据 '+ic('next',14),'plain minor')}</div><p>${h(latest().result.decision.why)}</p></div>`:''}</div>
  <section class="conversation panel">
- <div class="peoplebar"><div class="between">${latest()?b('timeline','上项 · '+h(latest().result.decision.label)+ic('next',13),'plain minor','title="查看上一项判断依据"'):`<span class="kicker">参会人 · ${S.board.people.length}</span>`}<span class="fine seat-title"><span>整体立场 · 模拟判断</span><span id="seatScroll" hidden>${mini('prev-seat','prev','向左查看参会人')}<small>${S.board.people.length} 席</small>${mini('next-seat','next','向右查看参会人')}</span></span></div>
- <div class="seats">${S.board.people.map(m=>b('person:'+m.id,actor(m)+`<span><strong>${h(m.name)}</strong><small>${sign(m.id)}${stance(position(m.id).support)}</small></span>`,'seat '+(m.id===p.id?'talking':''),`title="${h(m.title+' · '+position(m.id).reason)}"`)).join('')}</div></div>
+ <div class="peoplebar"><div class="between">${latest()?b('timeline','上项 · '+h(latest().result.decision.label)+ic('next',13),'plain minor','title="查看上一项判断依据"'):`<span class="kicker">参会人 · ${S.board.people.length}</span>`}<span class="fine seat-title"><span>立场与信任 · 模拟</span><span id="seatScroll" hidden>${mini('prev-seat','prev','向左查看参会人')}<small>${S.board.people.length} 席</small>${mini('next-seat','next','向右查看参会人')}</span></span></div>
+ <div class="seats">${S.board.people.map((m,i)=>seat(m,i,position(m.id),past.find(z=>z.id===m.id),m.id===p.id,animate&&m.id===latest()?.prompt.speaker)).join('')}</div>
+ <button type="button" id="seatConcern" class="seat-concern"></button></div>
  <div class="exchange">
  ${S.pickup?`<div class="picked between"><span>先回应刚才的补充</span>${b('unpick','回到 '+h(who(curr.next.speaker).name)+' 的提问','plain minor')}</div>`:curr.reactions.map((r,i)=>`<div class="bubble"><b>${h(who(r.id).name)}</b><span>${h(r.text)}</span>${b('pick:'+i,'接话','interject',`aria-label="接住${h(who(r.id).name)}的补充"`)}</div>`).join('')}
- <div class="speaker between"><div>${actor(p)}<strong>${h(p.name)}</strong><span>${h(p.title)}</span></div>
+ <div class="speaker between"><div>${speakerLine(p,seatIndex(p),position(p.id))}</div>
  ${b('person:'+p.id,({approve:'有批准权',consent:'专业把关',advise:'提供建议',inform:'知悉'})[p.powers[ask.topic]]+ic('next',13),'plain minor')}</div>
  <p class="ask" id="currentQuestion">${h(ask.text)}</p>
  <div class="intention between"><div>${pp(ask.refs)}${ask.basis?.length?b('basis','所据原文','plain minor basis'):''}</div>
@@ -340,16 +442,15 @@ function meeting(){
  <div class="response"><textarea id="draft" maxlength="3900" rows="4" aria-label="我的回应" placeholder="${S.mode==='clarify'?'可以反问条件、指出前提不同，或保留意见…':'说说你的判断，也可以讲个可比案例…'}">${h(S.draft)}</textarea><div id="voicepane" hidden aria-live="polite"></div>
  <div class="between inputrow"><div class="actions">${b('mic',ic('mic')+'语音输入','plain','id="mic"')}${b('cancel-mic','取消','plain minor','id="cancelMic" hidden')}</div>
  ${b('send','发言 '+ic('arrow',18),'primary','id="speak"')}</div></div>
+ ${S.hideHints?'':'<div id="draftPreview" aria-live="polite" role="status" hidden></div>'}
  <div class="fine inputnote">${remote()?'提交后发送给 '+h(S.pinned||S.engine.model):'提交后才进入会谈'}　·　Ctrl / ⌘ + Enter</div></div></section>
  </div>`;
- viewer();controls();
- const seats=$('.seats'),talking=$('.seat.talking');
- if(talking&&seats.scrollWidth>seats.clientWidth){
-  const shift=talking.getBoundingClientRect().left-seats.getBoundingClientRect().left;
-  seats.scrollLeft=Math.max(0,shift-seats.clientWidth/2+talking.offsetWidth/2)
- }
- seats.onscroll=seatNavigation;seatNavigation();
- $('#draft').oninput=e=>{S.draft=e.target.value;dirty=true;controls()};
+ showPreview=preview(ask,p);viewer();controls();showPreview(S.draft);
+ const seats=$('.seats');
+ seats.onscroll=seatNavigation;focusSeat();
+ inspectSeats(seats,S.board,curr.positions,p.id,past,latest()?.prompt.speaker);
+ $('#draft').oninput=e=>{S.draft=e.target.value;dirty=true;controls();showPreview(S.draft,e.isComposing)};
+ $('#draft').oncompositionend=e=>showPreview(e.target.value);
  $('#draft').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}}
 }
 function controls(){
@@ -369,7 +470,8 @@ function setupVoice(){
   onState:({state,message})=>{
    voiceMsg=message||'';
    if(['cancelled','error','ready'].includes(state))heard='';
-   controls()
+   controls();
+   if(step===2&&['cancelled','error'].includes(state))showPreview?.(S.draft)
   },
   onText:(t,{final})=>{
    if(step!==2)return;
@@ -377,7 +479,7 @@ function setupVoice(){
     S.draft=[S.draft.trim(),t].filter(Boolean).join('\n');
     if($('#draft'))$('#draft').value=S.draft;dirty=true;heard=''
    }else heard=t;
-   controls()
+   controls();showPreview?.([S.draft,heard].filter(Boolean).join(' '),false,final)
   }
  })
 }
@@ -441,18 +543,22 @@ function profile(id){
  const p=who(id),pos=position(id),t=focus(q().topic),rels=S.board.relations.filter(x=>x.from===id||x.to===id);
  dialogKey='person';
  modal(p.name+'　·　'+p.title,`<div class="personIntro"><div>${actor(p)} ${stance(p.support)} → ${stance(pos.support)}</div><span>${h(t.title)} · ${power[p.powers[t.id]]} · ${['','参考','重要','主责'][p.influence[t.id]]}</span></div>
- <div class="notice"><b>当前判断 · 模拟</b><p>${h(pos.reason)}</p></div>
+ <div class="notice"><b>当前判断 · 模拟</b><p>${h(pos.reason)}</p>${pos.answerQuote?`<p>回应原话「${h(pos.answerQuote)}」</p>`:''}
+ ${Number.isInteger(pos.trust)?`<p class="profile-trust"><b>对顾问的信任　${trust(pos)}</b>${pos.cue?'　·　'+h(pos.cue):''}</p>${pos.trustReason?`<p>${h(pos.trustReason)}</p>`:''}`:''}</div>
  ${S.turns.length?'<h3>各议题最近的判断</h3>'+S.topics.map(o=>{
  const u=S.turns.findLast(v=>v.prompt.topic===o.id);
  if(!u)return '';
+ const corrected=S.turns.findIndex(t=>t.result.judgment.resolves.includes(S.turns.indexOf(u)+1));
+ if(corrected>=0)return `<div class="logline"><strong>${h(o.title)}</strong><p class="fine">发言 ${corrected+1} 已更正，待重议。</p></div>`;
  const z=u.result.positions.find(v=>v.id===id),issue={ready:'愿意推进',reserved:'有保留',open:'待确认',outside:'不涉此项'};
  return `<div class="logline"><div class="between"><strong>${h(o.title)}</strong><span>${issue[z.issue]||'未单列'}　·　${power[p.powers[o.id]]}</span></div><p class="fine">${h(z.reason)}</p></div>`
  }).join(''):''}
  <dl class="rows">${[['专业背景',p.background],['项目利益',p.interests],['主要顾虑',p.concerns],['权责边界',p.boundary],['议题',p.focus.map(x=>focus(x).title).join('、')],['关系',rels.map(r=>who(r.from).name+' → '+who(r.to).name+' · '+r.type+' '+r.note).join('\n')]].map(([k,v])=>`<dt>${k}</dt><dd>${h(v)||'未设置'}</dd>`).join('')}</dl>
- <h3>立场变化</h3>${S.turns.map((u,i)=>{
+ <h3>立场与信任变化</h3>${S.turns.map((u,i)=>{
  const a=(i?S.turns[i-1].result:S.opening).positions.find(o=>o.id===id),v=u.result.positions.find(o=>o.id===id);
- return a.support!==v.support?`<div class="logline"><small>发言 ${i+1}　${levels[a.support+2]} → ${levels[v.support+2]}</small><p>${h(v.reason)}</p></div>`:''
- }).join('')||'<p class="muted">尚未改变初始立场。</p>'}
+ const correction=S.turns.findIndex(t=>t.result.judgment.resolves.includes(i+1));
+ return moved(a,v)?`<div class="logline"><small>发言 ${i+1}　${movement(a,v)}${correction>=0?' · 已更正，见发言 '+(correction+1):''}</small><p>${h(v.reason)}</p>${a.trust!==v.trust&&v.trustReason?`<p class="fine">${h(v.trustReason)}</p>`:''}</div>`:''
+ }).join('')||'<p class="muted">尚无变化。</p>'}
  ${step===2?b('ask-person:'+p.id,'请'+h(p.name)+'补充看法','secondary')+'<p class="fine">只在草稿中添加称呼。请写好想澄清的事，再由你发言。</p>':''}`)
 }
 function rights(){
@@ -558,7 +664,8 @@ async function action(code,el){
  case 'sample':return upload();
  case 'upload':$('#file').click();break;
  case 'settings':cap=await api('status');settings();break;
- case 'engine':if(S.current)return;settings({...defaults,provider:x});break;
+ case 'engine':if(S.current||modelCandidate.provider===x)return;tested='';settings({...defaults,provider:x});break;
+ case 'fetch-models':return fetchModels();
  case 'probe':return probe();case 'apply-engine':applyEngine();break;
  case 'topics':topicsModal();break;
  case 'topics-save':setTopics();break;
@@ -618,14 +725,13 @@ document.addEventListener('click',e=>{
 });
 $('#abort').onclick=()=>inFlight?.abort();
 dlg.addEventListener('cancel',e=>{if(inFlight)e.preventDefault()});
-document.addEventListener('input',e=>{if(e.target.closest('.api-form')&&$('#probe-info'))$('#probe-info').textContent='设置已变化，请重新测试'});
+document.addEventListener('input',e=>{if(e.target.matches('.api-form input'))invalidateModel(e.target)});
 document.addEventListener('change',e=>{
  const el=e.target;
  if(el.id==='file'){const f=el.files?.[0];if(f)upload(f);el.value=''}
  if(el.dataset.jump)action(el.dataset.jump+':'+el.value,el).catch(fail);
  if(el.matches('select[data-person][data-topic]')&&$('#contrast')){counterDraft=null;$('#contrast').textContent='权限已变化，请重新比较。'}
- if(el.id==='api-alias')$('#api-base').value=cap.providers.find(p=>p.credential===el.value)?.base||'';
- if(el.closest('.api-form')&&$('#probe-info'))$('#probe-info').textContent='设置已变化，请重新测试'
+ if(el.matches('.api-form select'))invalidateModel(el)
 });
 document.addEventListener('keydown',e=>{
  if(!S||inFlight||recognizer?.busy||e.target.closest('input,select,textarea,[contenteditable]')||!['ArrowRight','ArrowLeft'].includes(e.key))return;

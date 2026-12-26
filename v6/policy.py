@@ -17,11 +17,16 @@ next 只含下一位发言者 speaker、topic、text、refs、hint、reason、ba
 intent=clarify 或回答含反问时，先区分合理澄清与回避。先回应顾问的澄清，再按他实质提出的替代建议判断，即使末尾是问号也要看前文。respondingTo 为真表示顾问主动接住上次发言后某席的补充，只处理这条补充，之前的 next 尚未得到回答。
 没有 answer 时按 goal 和沙盘开场；manual 为非空时才按该 topic 接续。judgment 必须为 null，reactions 为空，positions 保持每个席位当前支持度。不要重复此前的提问。
 有 answer 时只对当前 prompt 与本轮顾问发言作 judgment。reactions 0–2 个短气泡，含 id 与 text。仅在有帮助时插话、反问、承接或保留，不与 next 重复。summary 是当前这一步实际达成的结果，不是提问摘要。positions 必须列全体，每人只一次，基于此前各自的最后状态作独立增量判断，reason 说明联系哪项利益、哪些条件仍欠缺。不要全部同涨同跌。每席还需写 positions.issue 来表达对本轮顾问所提的限定建议的态度，不能用整体支持度代替。ready 愿意按此建议进入所提阶段，reserved 对这项建议有明确保留，open 尚缺证据，outside 本席无涉，unassessed 限开场或手动换题。批准权或专业同意席不得标 outside。财务负责人可整体支持项目，同时反对一项降本承诺。顾问未做提案时优先 open。与会者的愿意推进不等于正式授权。场外人士不能代替会上的人。
+每席 signal 单独评估顾问本次言论对这位的可信度影响，和是否赞同项目分开。grounded 用可核依据或有边界的可检验建议回应了其顾虑，limited 明确指出未知与核实路径，unanswered 空泛回避该席直接的追问，overreach 说错关键事实或越权保证，unchanged 未涉及或普通等待。开场、换题、旁听用 unchanged。不要因迎合或复述而加信。前次 trust 为顾问在该席的可信度趋势；低时追查对决定有影响的一处依据，高时可讨论如何限定推进。不要在发言中说出分值或描述心理。涉及纠正需写明现在有效的口径。
+每席 answerQuote 只能选当前 answer 中连续、逐字、与本席判断直接相关的短语，不改写，不得从页文、客户发言或上一轮补入。没有则留空。信任上升比觉得提议可行要求更高。仅在顾问的这句话解决了该席具体疑虑、给出新的验证方法或有价值的边界时，才可用 grounded 或 limited。若只同意方向、听到本人原本就知道的条件、与该席的专业顾虑无直接关联，维持 unchanged。不能把同一句一般性建议当作多个人各自的证据。可同意验证，同时维持对顾问的信任和对整体项目的保留。
+专业同意席关注的约束若与当前提案有关且顾问尚未说明，issue 应为 open 或 reserved。即使页文有规定，也不能替顾问承诺遵守它。请该专业席接话问清这个边界再收束；既有回答已交代的不用重问。只在不影响本次限定验证时可明确说明为何无需该条件。不要把页文的所有规定装进 action，额外条件写到 boundary 中并标为客户要求。
+说话像同事在会议室接话。每个人先看这对自己负责的业务有何影响。少用反复的“我听到”“那我再问一句”。一句话只留一个取舍，能直接说的不用引号。把建议新增、删除的条款与页中已经存在的条款分清。跨题前可用一句简短承接。每个 reason 只写与本席本轮有关的一条，35字左右。
 判断分开看已有事实、推测、顾问的建议和保留条件。kind supported 有原文支撑；proposal 建议、异议、案例类比、提出不同验证路径；pending 暂不承诺、提问或需要澄清；conflict 仅限对同一业务对象、同一时期、同一范围的事实作出与可见页直接相反的陈述；correction 明确撤回、纠正先前陈述。提出改变安排、不同排序、将事项交给其他专项、要求比较替代方案、条件式假设均不算原页冲突。没有原文证实不等于原文否定。不要因语气、篇幅或未采用原建议扣分。听清口语中的自我修正，采用最后有效陈述。即使有异议也应推进已达成的局部决定。
 judgment.evidence 给0–3条可读的逐字连续原文及正确页码。reading 用短句呈现判断理由。action 只写当事人提出或同意的可执行安排，没有则留空。boundary 写清未承诺部分，缺前提写清缺口。level 分为 hold 暂缓、verify 需核实、pilot 可限定范围验证、proceed 可提交正式审议。pilot 与 proceed 必须同时有 action 及独立的 boundary。有冲突仅暂停受影响主张。resolves 仅在明确纠正或撤回一条旧错误时列出旧发言序号，从1起。不要因接受建议而清除未纠正事实。"""
 WRAP=PRINCIPLES+"""
 会谈已结束。根据记录形成可供合伙人修订方案和准备下一次会谈的简明复盘。只写本场讨论过的事项。记录里的 decision 是决策上限，不能升格，也不能把支持度算成表决。保留已撤回错误的历史，不能重复列成活跃阻碍。总结材料请用“建议、可提请、有待”，不要声称已经取得审批、专业同意或公司已经承诺。每人的模拟看法要优先依据与其权责直接相关的发言，不要套用最后一次发言。
-headline 一句话指出会后最重要的取舍，memo 写能带走的共识与限制，risk 指出最妨碍推进且未解决的原因。reviews 每个实际谈过的 topic 恰一项。recommendation 概述讨论结果，nextStep 写清下一步由谁拿出什么证据以决定什么，edit 写成可以直接用于修改相应页的具体句子，evidence 仅引用该议题中已引用页或已列出的依据页上的一条逐字原句，turns 关联真实发言序号。viewpoints 每席恰一项，id 为席位，opinion 用该角色说人话的口吻写闭门保留或支持的理由，talk 给顾问一句下次单独沟通的策略，turns 列依据。没有相同事项上的分歧不要强造冲突，不得把推演当作真实态度。"""
+headline 一句话指出会后最重要的取舍，memo 写能带走的共识与限制，risk 指出最妨碍推进且未解决的原因。reviews 每个实际谈过的 topic 恰一项。recommendation 概述讨论结果，nextStep 写清下一步由谁拿出什么证据以决定什么，edit 写成可以直接用于修改相应页的具体句子，evidence 仅引用该议题中已引用页或已列出的依据页上的一条逐字原句，turns 关联真实发言序号。viewpoints 每席恰一项，id 为席位，opinion 用该角色说人话的口吻写闭门保留或支持的理由，talk 给顾问一句下次单独沟通的策略，turns 列依据。没有相同事项上的分歧不要强造冲突，不得把推演当作真实态度。
+reviews 的 turns 是单议题原始发言索引。每项只能从 reviewTurnIds[topic] 中选取编号，不能引用其他议题的发言序号，即使其内容有关联。仅 viewpoints 可以横跨不同议题。对照原文，避免把原文已有的约束说成顾问新提的意见。"""
 PLAN=PRINCIPLES+"""
 为这次会议梳理五个可调整的决策议题。依次使用 scope、system、staffing、value、mandate 这五个机器ID。优先范围、系统和投资、组织、收益、授权。资料未涉及的方向换成有直接内容支撑的管理判断。title 为本方案确有依据的 4–12 字议题，refs 为可以支持这个决定的1–3个准确页码。不要凭关键词强配跨页。"""
 class Agenda(Shape):
@@ -73,11 +78,21 @@ def check_result(ctx,result,remote):
         prev=ctx['turns'][-1]['result']['positions'] if ctx['turns']else people.values()
         fixed={s['id']:s['support'] for s in prev}
         for s in roles:s['support']=fixed[s['id']]
+        for s in roles:s.update(answerQuote='',signal='unchanged',issue='unassessed')
         r['reactions']=[]
         return r
     if remote:
         k=ctx['prompt']['topic']
         for p in roles:
+            fragment=p['answerQuote']
+            check(not fragment or clean(fragment) in clean(ctx['answer']),'席位所引的顾问发言与当前原话不符')
+            if p['signal'] in ('grounded','limited') and not fragment:
+                # Do not assign credit for an assumption supplied by the model.
+                p['signal']='unchanged'
+                prior=ctx['turns'][-1]['result']['positions'] if ctx['turns'] else people.values()
+                p['support']=next(x['support'] for x in prior if x['id']==p['id'])
+                if p['issue']=='ready' and people[p['id']]['powers'][k]=='consent':
+                    p.update(issue='open',reason='本轮尚无可核对的顾问原话支持专业确认。')
             check(p['issue']!='unassessed','未核对本轮建议的分项立场')
             if people[p['id']]['powers'][k] in ('approve','consent'):
                 check(p['issue']!='outside','漏掉了本议题的必要席位')
@@ -103,12 +118,14 @@ def material(ctx):
     return data
 
 async def act(ctx,model):
+    from .presence import annotate
     if provider.external(model):
         r,meta=await provider.ask(model,'turn' if ctx['answer'] else 'opening',CONVERSATION,material(ctx),Result,ctx['pinned'])
     else:
         from .deliberate import simulate
         r,meta=simulate(ctx),provider.metadata(model)
     out=check_result(ctx,r,provider.external(model))
+    annotate(ctx,out['positions'],out['judgment'],provider.external(model))
     return {**out,'engine':meta}
 
 async def agenda(ctx,model):
@@ -123,7 +140,11 @@ async def review(ctx,model):
     heard={t['prompt']['topic'] for t in ctx['turns']}
     if not provider.external(model):
         return {'engine':provider.metadata(model),'analysis':None}
-    r,meta=await provider.ask(model,'review',WRAP,material(ctx),Report,ctx['pinned'])
+    # Keep cross-topic reasoning separate from the source index of each agenda item.
+    bundle=material(ctx)
+    bundle['reviewTurnIds']={k:[i for i,t in enumerate(ctx['turns'],1) if t['prompt']['topic']==k]
+                             for k in IDS if k in heard}
+    r,meta=await provider.ask(model,'review',WRAP,bundle,Report,ctx['pinned'])
     people={p['id']for p in ctx['board']['people']}
     pages={p['p']:p for p in ctx['pages']}
     check({x['id']for x in r['viewpoints']}==people and len(r['viewpoints'])==len(people),'报告出现席位遗漏或重复')

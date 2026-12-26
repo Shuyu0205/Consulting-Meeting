@@ -35,7 +35,7 @@ def main():
     full = "--full" in sys.argv
     if full:
         for name in ("fixture", "deliberate_test", "deliberate_matrix", "sandbox_check",
-                     "sandbox_privacy", "contract_flow", "contract_ui"):
+                     "sandbox_privacy", "models", "contract_flow", "contract_ui"):
             test(name)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -55,14 +55,14 @@ def main():
                 time.sleep(.2)
         else:
             raise SystemExit("No response from CONTRA")
-        assert info["version"] == "6.0" and info["automaticFallback"] is False
+        assert info["version"] == "6.1" and info["automaticFallback"] is False
         assert not any(x["configured"] for x in info["providers"])
         with client.open(url + "/v6/example.pptx", timeout=10) as response:
             assert response.read(2) == b"PK"
         cases = ["meeting", "upload"] if not full else ["meeting", "review", "upload", "pickup"]
         test("journey", "--port", port, "--width", "1366", "--height", "768", "--case", *cases)
         if full:
-            for name in ("committee", "resume", "long_deck"):
+            for name in ("committee", "resume", "long_deck", "presence_check"):
                 test(name, port)
     finally:
         if proc.poll() is None:

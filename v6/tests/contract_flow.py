@@ -64,6 +64,7 @@ def fixture(kind,data,options):
     next_=dict(speaker=chosen,topic=k,text='测试用发言 '+str(n),refs=[pg],hint='合成提示',
                reason='议题权责',basis=[quote(pg)])
     pos=[dict(id=p['id'],support=2,reason='测试态度',issue='ready'if kind=='turn'else'unassessed')for p in people]
+    if 'basis' in options:pos[1].update(signal='grounded',answerQuote=options['basis'])
     if options.get('reserve'):pos[1]['issue']='reserved'
     j=None
     if kind=='turn':
@@ -184,6 +185,19 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.move('撤回第一轮，望岚仅提供样本')['decision']['code'],'local')
         self.assertEqual(policy.outstanding(self.ctx['turns']),{})
         self.move('我再撤一次',code=502)
+    def test_speaker_cannot_supply_an_unspoken_concession(self):
+        self.move()
+        self.opts={'basis':'已经授权交账'}
+        self.move('建议不采购',code=502)
+        self.opts={'basis':''}
+        r=self.move('建议不采购')
+        self.assertEqual((r['positions'][1]['trust'],r['positions'][1]['issue'],r['decision']['code']),(0,'open','verify'))
+        self.opts={'basis':'验证核算范围'}
+        r=self.move('先验证核算范围，账务留属地')
+        self.assertEqual(r['positions'][1]['trust'],1)
+        r=self.move('还是验证核算范围，原账不动')
+        self.assertEqual(r['positions'][1]['trust'],1)
+
     def test_stakeholder_proposal(self):
         for vendor in [MODEL,ALT]:
             self.opts={}

@@ -223,7 +223,7 @@ class MockProviderTest(unittest.TestCase):
 
 
 ORIGIN = "http://127.0.0.1:3611"
-WEB_FILES = ("index.html","app.js","ui.js","sandbox.js","sandbox.css","recap.js",
+WEB_FILES = ("presence.js","presence.css","index.html","app.js","ui.js","sandbox.js","sandbox.css","recap.js",
              "main.css","recap.css","mark.svg")
 MIME = {".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"}
 

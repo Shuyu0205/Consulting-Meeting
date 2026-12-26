@@ -1,4 +1,4 @@
-"""CONTRA 6.0, single-user service. Run as v6.app:app from source root."""
+"""CONTRA 6.1, single-user service. Run as v6.app:app from source root."""
 import asyncio, hashlib, hmac, json, os, re, secrets
 from pathlib import Path
 from functools import lru_cache
@@ -106,7 +106,7 @@ async def guard(req:Request,call_next):
     try:response=await call_next(req)
     except Exception:
         response=JSONResponse({'detail':'会谈未能完成本次处理。已保留当前内容，请检查材料和服务状态。'},500)
-    response.headers.update({**HEAD,'X-Contra-Interface':'6.0','Content-Security-Policy':CSP})
+    response.headers.update({**HEAD,'X-Contra-Interface':'6.1','Content-Security-Policy':CSP})
     return response
 
 @api.api_route('/',methods=['GET','HEAD'])
@@ -126,7 +126,7 @@ def voice():return FileResponse(WEB/'voice.js',media_type='text/javascript')
 
 @api.get('/v6-api/status')
 def status():
-    return dict(version='6.0',providers=provider.profiles(),speech=speech.available(),default=provider.DEFAULT,
+    return dict(version='6.1',providers=provider.profiles(),speech=speech.available(),default=provider.DEFAULT,
                 legacy=False,automaticFallback=False)
 
 @api.get('/v6-api/example')
@@ -140,6 +140,11 @@ async def uploaded(deck:UploadFile=File(...)):
     async with gate:
         if data==build():return JSONResponse(await asyncio.to_thread(example))
         return JSONResponse(await asyncio.to_thread(read_deck,data,name))
+
+@api.post('/v6-api/models')
+async def models(m:Model):
+    async with gate:
+        return await provider.list_models(m)
 
 @api.post('/v6-api/probe')
 async def probe(m:Model):

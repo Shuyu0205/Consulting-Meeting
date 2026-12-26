@@ -98,6 +98,8 @@ class Position(Shape):
     id:Key
     support:Support
     reason:Text=Field(min_length=1)
+    answerQuote:Text=""
+    signal:Literal["grounded","limited","unanswered","overreach","unchanged"]="unchanged"
     # Separate the sponsor's overall position from readiness on the current proposal.
     issue:Literal["ready","reserved","open","outside","unassessed"]="unassessed"
 
@@ -117,7 +119,13 @@ class Decision(Shape):
     label:Text
     why:Text
 
+class RecordedPosition(Position):
+    trust:Support=0
+    trustReason:Text=''
+    cue:Text=''
+
 class Previous(Result):
+    positions:list[RecordedPosition]=Field(min_length=2,max_length=8)
     decision:Decision
 
 class Entry(Shape):

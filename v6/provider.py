@@ -2,7 +2,7 @@
 A server credential is inseparable from its approved origin. Never retry or downgrade a request.
 """
 from __future__ import annotations
-import json,os,re,stat
+import ipaddress,json,os,re,stat,time
 from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Literal
@@ -13,7 +13,7 @@ from .schema import Shape,Model
 
 ROOT=Path(__file__).resolve().parent.parent
 OPENAI='https://api.openai.com/v1'
-DEFAULT='gpt-5-mini'
+DEFAULT='gpt-6.2-sol'
 DEMO='议事规则 · 离线演示'
 
 def env():
@@ -36,30 +36,94 @@ def env():
 def approved_base(base):
     try:
         u=urlsplit(base)
-        return (u.scheme=='https' and bool(u.hostname) and not(u.query or u.fragment or u.username or u.password)
-            and bool(re.fullmatch(r'https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_.-]+)*/?',base))
-            and '..' not in base and not u.hostname.startswith('127.') and u.hostname!='localhost')
+        if not re.fullmatch(r'https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_.~-]+)*/?',base):return False
+        if len(base)>260 or u.port==0 or any(p in ('.','..') for p in u.path.split('/')):return False
+        if u.hostname=='localhost' or u.hostname.endswith('.localhost') or '..' in u.hostname:return False
+        if re.fullmatch(r'[0-9.]+',u.hostname):
+            return ipaddress.ip_address(u.hostname).is_global
+        return all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',label) for label in u.hostname.split('.'))
     except ValueError:return False
 
-def profiles():
-    view=env()
+def _configured(view,alias):
+    value=view.get(alias,'')
+    if not value or not value.isascii() or re.search(r'\s',value):return False
+    # A copied secret must never authorize a second service, even by mistake.
+    return alias=='OPENAI_API_KEY' or not any(
+        other!=alias and other.endswith('_API_KEY') and token==value for other,token in view.items())
+
+def _profiles(view):
     # Public metadata has no secret fragments, no fingerprint or length.
-    r=[dict(credential='OPENAI_API_KEY',base=OPENAI,provider='openai',configured=bool(view.get('OPENAI_API_KEY','').strip()))]
+    r=[dict(credential='OPENAI_API_KEY',base=OPENAI,provider='openai',configured=_configured(view,'OPENAI_API_KEY'))]
+    tokens=[v for k,v in view.items() if k.endswith('_API_KEY') and v]
     for name,url in sorted(view.items()):
         if name.startswith('CONTRA_') and name.endswith('_BASE_URL') and approved_base(url):
+            if any(token in url for token in tokens):continue
             alias=name.removesuffix('_BASE_URL')+'_API_KEY'
-            r.append(dict(credential=alias,base=url.rstrip('/'),provider='compatible',configured=bool(view.get(alias,'').strip())))
+            r.append(dict(credential=alias,base=url.rstrip('/'),provider='compatible',configured=_configured(view,alias)))
     return r
 
-def bind(m):
-    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9:/._@-]{0,98}',m.model):
-        raise HTTPException(422,'请填写服务商提供的模型标识。')
-    if not any(p['provider']==m.provider and p['base']==m.base.rstrip('/') and p['credential']==m.credential for p in profiles()):
+def profiles():
+    return _profiles(env())
+
+def _credential(m):
+    view=env()
+    if not approved_base(m.base) or not any(
+            p['provider']==m.provider and p['base']==m.base.rstrip('/') and p['credential']==m.credential
+            for p in _profiles(view)):
         raise HTTPException(403,'这个地址与服务端凭证没有绑定。请先在服务器配对授权，当前没有发出请求。')
-    secret=env().get(m.credential)
-    if not secret or not secret.strip() or re.search(r'[\r\n]',secret) or not secret.isascii():
-        raise HTTPException(409,'凭证尚未配置。请完成安全设置后再测，当前没有发出请求。')
-    return secret
+    if not _configured(view,m.credential):
+        raise HTTPException(409,'凭证尚未配置或与其他服务重复。请检查服务端设置，当前没有发出请求。')
+    return view[m.credential]
+
+MODEL_ID=re.compile(r'[a-zA-Z0-9][a-zA-Z0-9:/._@-]{0,98}')
+
+def bind(m):
+    if not MODEL_ID.fullmatch(m.model):
+        raise HTTPException(422,'请填写服务商提供的模型标识。')
+    return _credential(m)
+
+async def list_models(m:Model):
+    """Discover IDs only. No model is probed, selected or switched by this request."""
+    secret=_credential(m)
+    base=m.base.rstrip('/')
+    headers={'Authorization':'Bearer '+secret,'Accept':'application/json','Accept-Encoding':'identity'}
+    try:
+        async with httpx.AsyncClient(follow_redirects=False,timeout=httpx.Timeout(15,connect=7)) as client:
+            async with client.stream('GET',base+'/models',headers=headers) as response:
+                code=response.status_code
+                if code in (404,405,501):
+                    raise HTTPException(502,'此服务未提供模型列表，请手填模型 ID。')
+                if code!=200:
+                    reason={401:'凭证未获接受',403:'无权读取模型列表',429:'读取模型列表受限'}.get(code,'服务没有返回模型列表')
+                    raise HTTPException(502,f'{reason}（HTTP {code}）。未切换服务。')
+                raw=bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    raw.extend(chunk)
+                    if len(raw)>2_097_152:
+                        raise HTTPException(502,'模型列表过大，请手填模型 ID。')
+    except httpx.TimeoutException:
+        raise HTTPException(504,'读取模型列表超时，未自动重试。') from None
+    except (httpx.HTTPError,ValueError,UnicodeError):
+        raise HTTPException(502,'无法获取模型列表，请检查服务和网络或手填模型 ID。') from None
+    try:
+        payload=json.loads(raw)
+    except (ValueError,RecursionError):
+        payload=None
+    rows=payload.get('data',payload.get('models')) if isinstance(payload,dict) else payload
+    if not isinstance(rows,list):
+        raise HTTPException(502,'模型列表格式不兼容，请手填模型 ID。')
+    ids=set()
+    partial=isinstance(payload,dict) and bool(payload.get('has_more') or payload.get('next_page_token'))
+    for row in rows:
+        key=row.get('id') if isinstance(row,dict) else row
+        if isinstance(key,str) and MODEL_ID.fullmatch(key) and secret not in key:
+            ids.add(key)
+        else:
+            partial=True
+    if rows and not ids:
+        raise HTTPException(502,'列表未包含可识别的模型 ID，请手填。')
+    return dict(provider=m.provider,base=base,credential=m.credential,
+                models=sorted(ids)[:1000],truncated=partial or len(ids)>1000)
 
 def external(m):
     return m.provider!='demo'
@@ -87,6 +151,7 @@ class Probe(Shape):
 
 async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
     secret=bind(m)
+    started=time.monotonic()
     schema=schema_of(cls)
     msg=json.dumps(payload,ensure_ascii=False,separators=(',',':'))
     if len(msg)>152000:
@@ -97,7 +162,7 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
         url=base+'/responses'
         body=dict(model=m.model,store=False,instructions=instructions,input=msg,
                   max_output_tokens=cap,text={'format':dict(type='json_schema',name='contra_'+kind,strict=True,schema=schema)})
-        if m.model.startswith('gpt-5'): body['reasoning']={'effort':'low'}
+        if m.model.startswith(('gpt-5','gpt-6')): body['reasoning']={'effort':'low'}
     else:
         url=base+'/chat/completions'
         # The compatible protocol requires JSON-object mode. Do not retry with a weaker protocol.
@@ -135,4 +200,24 @@ async def ask(m:Model,kind:str,instructions:str,payload:dict,cls,pinned=''):
         value=cls.model_validate_json(raw).model_dump()
     except (ValueError,KeyError,IndexError,TypeError,AttributeError,ValidationError):
         raise HTTPException(502,'模型未返回完整、可校验的结果。草稿保留，没有生成替代判断。') from None
-    return value,metadata(m,actual)
+    meta=metadata(m,actual)
+    meta['elapsedMs']=round((time.monotonic()-started)*1000)
+    usage=data.get('usage')
+    if isinstance(usage,dict):
+        # Never forward vendor-supplied text, arbitrary fields or auth data.
+        stats={}
+        def add(key,source,*names):
+            if isinstance(source,dict):
+                for name in names:
+                    n=source.get(name)
+                    if type(n) is int and 0<=n<1_000_000_000:
+                        stats[key]=n
+                        return
+        add('input',usage,'input_tokens','prompt_tokens')
+        add('output',usage,'output_tokens','completion_tokens')
+        for prefix in ('input','prompt'):
+            add('cached',usage.get(prefix+'_tokens_details'),'cached_tokens')
+        for prefix in ('output','completion'):
+            add('reasoning',usage.get(prefix+'_tokens_details'),'reasoning_tokens')
+        if stats:meta['tokens']=stats
+    return value,meta
