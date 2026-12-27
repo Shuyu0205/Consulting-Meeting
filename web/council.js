@@ -41,7 +41,27 @@ function windowOf(index,query,pins,limit=8500){
  return index.filter((_,i)=>chosen.has(i));
 }
 const bounds=x=>Math.min(2,Math.max(-2,x));
-export async function deliberate(setup,results,memory,body,run,job){
+// Four active seat jobs at most, in addition to planning. After an error,
+// no queued work is permitted to start. The caller aborts work in flight.
+function boundedSeats(run){
+ let running=0,failure;
+ const waiting=[];
+ function pump(){
+  while(!failure&&running<4&&waiting.length){
+   const {args,resolve,reject}=waiting.shift();
+   running++;
+   Promise.resolve().then(()=>run(...args)).then(resolve,e=>{
+    failure=e;reject(e);
+    for(const pending of waiting.splice(0))pending.reject(e);
+   }).finally(()=>{running--;pump()});
+  }
+ }
+ return (...args)=>new Promise((resolve,reject)=>{
+  if(failure){reject(failure);return}
+  waiting.push({args,resolve,reject});pump();
+ });
+}
+export async function deliberate(setup,results,memory,body,run,job,{overlap=false}={}){
  const start=Date.now();
  const {pages,board,goal,purpose,outcome,constraint,totalMinutes,openingMinutes}=setup;
  const {answer,seq,replyTo,lane,page,pickup,asideSeat,heardAside}=body;
@@ -55,9 +75,16 @@ export async function deliberate(setup,results,memory,body,run,job){
  const chair=board.highest;
  const table={主持:chair,席位:board.people.map(p=>[p.id,p.title]),关系:board.relations};
  job.total=2+ids.length*2+(opening?ids.length*all.length:0);job.completed=0;
- async function ask(phase,seat,input){
+ const pipeline=opening&&overlap;
+ const invoke=async(phase,seat,input)=>{
   job.stage={host:'主持席梳理意见与未决事项',plan:'核对会议目标与待议取舍',read:'各席独立研读全案',seat:'各席形成独立意见',check:'核对原文、前提和权限'}[phase];
+  const offsetMs=Date.now()-start;
   const {value,meta}=await run(phase,seat,input);
+  return {value,meta:meta.thinking?{...meta,offsetMs,doneMs:Date.now()-start}:meta};
+ };
+ const dispatch=pipeline?boundedSeats(invoke):invoke;
+ async function ask(phase,seat,input){
+  const {value,meta}=await (phase==='plan'?invoke:dispatch)(phase,seat,input);
   receipts.push(meta);job.completed++;
   return value;
  }
@@ -75,15 +102,18 @@ export async function deliberate(setup,results,memory,body,run,job){
  const queue=fn=>Promise.all(ids.slice(0,4).map(async()=>{
   while(cursor<ids.length)await fn(board.people[cursor++]);
  }));
- const [decision]=await Promise.all([
-  ask('plan','',{会前:plan,职责:roles,材料:mapText(focus),页目:focus===index?undefined:directory,
-   议事记录:previousBook,历史:history,主持引入:old?.agenda?.focus,上轮仍有效:previous?.continuing,
-   当轮:{answer,lane,asideSeat,replyTo,pickup}}),
-  opening&&queue(async person=>{
-   const id=person.id;
-   for(const piece of all)next[id]=await ask('read',id,{本段:mapText(piece),会前:plan,开场:answer,关系:table,本职:person,此前研读:next[id]});
-  })
- ]);
+ const planning=ask('plan','',{会前:plan,职责:roles,材料:mapText(focus),页目:focus===index?undefined:directory,
+  议事记录:previousBook,历史:history,主持引入:old?.agenda?.focus,上轮仍有效:previous?.continuing,
+  当轮:{answer,lane,asideSeat,replyTo,pickup}});
+ const study=async person=>{
+  const id=person.id;
+  for(const piece of all)next[id]=await ask('read',id,{本段:mapText(piece),会前:plan,开场:answer,关系:table,本职:person,此前研读:next[id]});
+ };
+ const reads=pipeline?board.people.map(study):null;
+ // Surface a failed read even while awaiting the plan. Successful reads only
+ // unlock their own seat. Other providers retain the original two barriers.
+ const complete=Promise.all([planning,...(reads||[opening&&queue(study)])]).then(([d])=>d);
+ const decision=pipeline?await Promise.race([planning,complete]):await complete;
  const book=trackMeeting(previousBook,decision,history,answer,lane,index,ids);
  const active=book.items.find(i=>i.key===book.active);
  const remaining=book.items.filter(pendingItem);
@@ -95,7 +125,7 @@ export async function deliberate(setup,results,memory,body,run,job){
   选择:{...rest,delta:delta===answer?undefined:delta},本项:active,转入新议题:book.switched,前次:previous?.current};
  const pins=[...(active?.refs||[]),...decision.anchors];
  cursor=0;
- await queue(async person=>{
+ const assess=async person=>{
   const id=person.id,prev=old?.positions.find(z=>z.id===id)||{id,support:person.support,trust:0,issue:'unassessed'};
   const relevant=windowOf(index,[current,answer,person.concerns].join(' '),[...pins,...(next[id]?.refs||[])]);
   const input={会谈目标:plan,当轮:frame,本席:person,组织:table,前次本席意见:prev,会前看法可修正:next[id],已公开讨论:history,可查原文:mapText(relevant)};
@@ -134,7 +164,9 @@ export async function deliberate(setup,results,memory,body,run,job){
   const score=({'新障碍':5,'取舍主张':4,'未回应的条件':4,'确认边界':3,'独立补充':2}[check.contribution]||0)
    +(check.role==='主责'?2:0)+(person.focus.includes(topic)?1:0)+(id===asideSeat?2:0)+(decision.closing&&v.action==='收束'?5:0);
   pool.push({id,contribution:check.contribution,text:v.text,score,hint:v.hint,basis,refs:pagesUsed,link:{target,kind:v.action},reason:check.reason+' '+check.missing});
- });
+ };
+ if(pipeline)await Promise.all(board.people.map(async(person,i)=>{await reads[i];await assess(person)}));
+ else await queue(assess);
  const sort=(a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id);
  positions.sort(sort);audit.sort(sort);
  pool.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));

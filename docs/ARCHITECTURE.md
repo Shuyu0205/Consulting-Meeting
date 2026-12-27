@@ -2,7 +2,7 @@
 
 ## 同一套会谈逻辑
 
-`web/council.js` 编排研读、提议、独立核验、主持与席位变化。`web/agenda.js` 跟踪当前议题与整场覆盖，`web/meeting.js` 汇总复盘。三者沿用 6.15.3。各席研读同一份材料，分别形成意见，候选在主持前互不可见。主持人在已核证的发言、转题、暂缓和闭会之间选择。客户立场、信任与会议授权分开。这里收集反馈，不作实际企业批准。
+`web/council.js` 编排研读、提议、独立核验、主持与席位变化。`web/agenda.js` 跟踪当前议题与整场覆盖，`web/meeting.js` 汇总复盘。议题与复盘沿用原版。6.15.5-rc.1 的开场调度见 [性能说明](PERFORMANCE.md)。各席研读同一份材料，分别形成意见，候选在主持前互不可见。主持人在已核证的发言、转题、暂缓和闭会之间选择。客户立场、信任与会议授权分开。这里收集反馈，不作实际企业批准。
 
 | 入口 | 身份与服务 | 编排和持久化 |
 |---|---|---|
@@ -21,7 +21,7 @@
 
 ## 模型协议
 
-个人 GPT 路径保持 Responses API、strict JSON Schema 和原推理档。官方 DeepSeek V4 Pro 使用 `https://api.deepseek.com/chat/completions`，请求 ID `deepseek-v4-pro`。按[推理模式](https://api-docs.deepseek.com/guides/thinking_mode)显式开启 thinking，reasoning_effort 为 high。按 [JSON Output](https://api-docs.deepseek.com/guides/json_mode) 提供 JSON 示例，启用 json_object，应用端再逐项校验必填字段、类型、枚举和额外字段。示例仅表达协议。按[接口说明](https://api-docs.deepseek.com/api/create-chat-completion)区分长度、空白、拒绝、异常结构、超时和模型不符，不把接口失败当成领导静默。只处理正常正文，不保存思维链。
+个人 GPT 路径保持 Responses API、strict JSON Schema 和原推理档。官方 DeepSeek V4 Pro 使用 `https://api.deepseek.com/chat/completions`，请求 ID `deepseek-v4-pro`。按[推理模式](https://api-docs.deepseek.com/guides/thinking_mode)按阶段显式开关 thinking，启用时 reasoning_effort 为 high。按 [JSON Output](https://api-docs.deepseek.com/guides/json_mode) 提供 JSON 示例，启用 json_object，应用端再逐项校验必填字段、类型、枚举和额外字段。示例仅表达协议。按[接口说明](https://api-docs.deepseek.com/api/create-chat-completion)区分长度、空白、拒绝、异常结构、超时和模型不符，不把接口失败当成领导静默。只处理正常正文，不保存思维链。
 
 按[型号与定价表](https://api-docs.deepseek.com/quick_start/pricing)仅对该官方端点及 Pro 请求接受同名 ID 或 DeepSeek-V4-Pro-0813，忽略大小写。新快照需重新核对，不按前缀放行。列表可见不等于推理成功，模型 ID 也不能证明第三方实际后端版本。个人连接探针最多 4,096 输出 token，研读、发言、核验 8,192，议程、主持 12,288，实际效果待测。评审版没有探针推理和切换服务入口。
 

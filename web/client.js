@@ -1,3 +1,4 @@
+import {officialPro} from './model-id.js';
 import {deliberate,workloadFor} from './council.js';
 const id=()=>crypto.randomUUID();
 const gone=()=>Object.assign(Error('本标签页的会谈已关闭，请重新进入。'),{code:410});
@@ -128,19 +129,22 @@ export async function client(path,b,source){
  const run=async(phase,seat,input)=>{
   ctrl.signal.throwIfAborted();
   const key=JSON.stringify([phase,seat,input]);
-  if(partial.entries.has(key))return partial.entries.get(key);
+  if(partial.entries.has(key)){
+   const saved=partial.entries.get(key);
+   return saved.meta.thinking?{value:saved.value,meta:{...saved.meta,reused:true}}:saved;
+  }
   const reply=await api('infer',{session,setup:{board:setup.board},setupHash,phase,seat,input,targets:b.targets,releaseToken:b.releaseToken},ctrl.signal);
   partial.entries.set(key,reply);
   return reply;
  };
- const execute=review?review.run(b,job):deliberate(setup,results,b.revisit&&b.seq===1?{}:memory,b,run,job);
+ const execute=review?review.run(b,job):deliberate(setup,results,b.revisit&&b.seq===1?{}:memory,b,run,job,{overlap:officialPro(b.targets?.engine)&&Object.values(b.targets.seatModels||{}).every(officialPro)});
  execute.then(({row,memory})=>{
   if(job.state!=='running'||state?.session!==session)return;
   if(!b.heardAside&&results.at(-1))results.at(-1).reactions=results.at(-1).reactions.filter(r=>r.kind!=='interrupt');
   if(partial.elapsed&&!b.revisit)row.seconds+=partial.elapsed/1000;
   if(b.revisit){
    row.reviewedAgain=true;
-   row.inference=[...last.inference,...row.inference.filter(item=>!last.inference.includes(item))];
+   row.inference=[...last.inference,...row.inference.filter(item=>!item.reused&&!last.inference.includes(item))];
    row.previousAudit=[...(last.previousAudit||[]),last.audit];
   }
   save({...state,memory,results:[...results,row]});
@@ -154,7 +158,7 @@ export async function client(path,b,source){
  }).catch(e=>{
   if(job.state!=='running')return;
   partial.elapsed+=Date.now()-started;
-  job.state='failed';ctrl.abort();job.detail=job.stage+'中断。'+(e.code?e.message:'连接中断。')+' 本轮未写入，草稿已保留。已发出的请求可能计费。';
+  job.state='failed';ctrl.abort();job.detail=(e.code?e.message:job.stage+'中断，请检查连接。')+' 本轮未写入，草稿已保留。已发出的请求可能计费。';
  });
  return {job:key};
 }

@@ -1,4 +1,4 @@
-import {matchesModel,officialPro} from '../web/model-id.js';
+import {matchesModel,modeLabel,stages} from '../web/model-id.js';
 import {requestFor,parseReply,ReplyError} from './prompts.js';
 const text = new TextEncoder();
 const b64 = a=>btoa(String.fromCharCode(...a));
@@ -63,13 +63,13 @@ async function token(env,user,m){
  assert(p&&m.provider==='compatible','请先保存对应服务的独立凭证。',403);
  return decrypt(env,JSON.stringify([user,m.credential,m.base]),p.box);
 }
-async function upstream(env,user,m,path,data,signal){
+async function upstream(env,user,m,path,data,signal,timeoutMs){
  if(signal?.aborted)throw new PublicError('请求已取消。',499);
  const key=await token(env,user,m);
  // Consent and key resolution are asynchronous. Do not start a chargeable
  // upstream call if the client cancelled before the listener was attached.
  if(signal?.aborted)throw new PublicError('请求已取消。',499);
- const ctrl=new AbortController(),cancel=()=>ctrl.abort(),timer=setTimeout(cancel,data?(officialPro(m)?150000:105000):20000);
+ const ctrl=new AbortController(),cancel=()=>ctrl.abort(),timer=setTimeout(cancel,timeoutMs??(data?105000:20000));
  signal?.addEventListener('abort',cancel,{once:true});
  try{
   const response=await fetch(m.base+path,{method:data?'POST':'GET',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},signal:ctrl.signal,body:data?JSON.stringify(data):undefined});
@@ -79,18 +79,23 @@ async function upstream(env,user,m,path,data,signal){
   assert(s.length<2000000&&!s.includes(key),'模型服务返回异常，已停止。',502);
   assert(s.trim(),'模型服务返回了空白响应。',502);
   try{return JSON.parse(s)}catch{throw new PublicError('模型服务响应不是有效的 JSON。',502)}
- }catch(e){if(e instanceof PublicError)throw e;throw new PublicError(ctrl.signal.aborted?'模型请求已取消或超时。':'无法连接该模型服务，请检查地址或稍后再试。',502)}
+ }catch(e){if(e instanceof PublicError)throw e;throw new PublicError(signal?.aborted?'模型请求已取消。':ctrl.signal.aborted?'模型请求超时。':'无法连接该模型服务，请检查地址或稍后再试。',502)}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
 }
 async function infer(env,user,m,phase,input,signal){
- const t=Date.now(),{body,path,schema}=requestFor(m,phase,input);
- const r=await upstream(env,user,m,path,body,signal);
- const actual=r.model;
- assert(idOK(actual)&&matchesModel(m,actual),'模型返回的实际 ID 与选择不符，未切换或采用。',502);
- let value;
- try{value=parseReply(r,schema)}catch(e){throw new PublicError((e instanceof ReplyError?e.message:'模型输出异常')+'，未采用本轮，也没有自动重试。',502)}
- const u=r.usage||{};
- return {value,meta:{live:true,provider:m.provider,base:m.base,requested:m.model,actual,phase,elapsedMs:Date.now()-t,tokens:{input:u.input_tokens??u.prompt_tokens??0,output:u.output_tokens??u.completion_tokens??0,cached:u.input_tokens_details?.cached_tokens??u.prompt_cache_hit_tokens??0,writes:u.input_tokens_details?.cache_write_tokens??0,ttl12:u.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens??0,reasoning:u.output_tokens_details?.reasoning_tokens??u.completion_tokens_details?.reasoning_tokens??0}}};
+ const t=Date.now(),{body,path,schema,stage}=requestFor(m,phase,input);
+ try{
+  const r=await upstream(env,user,m,path,body,signal,stage?.timeoutMs);
+  const actual=r.model;
+  assert(idOK(actual)&&matchesModel(m,actual),'模型返回的实际 ID 与选择不符，未切换或采用。',502);
+  let value;
+  try{value=parseReply(r,schema)}catch(e){throw new PublicError((e instanceof ReplyError?e.message:'模型输出异常')+'，未采用本轮，也没有自动重试。',502)}
+  const u=r.usage||{};
+  return {value,meta:{live:true,provider:m.provider,base:m.base,requested:m.model,actual,phase,...(stage?{...stage,reportedReasoning:u.completion_tokens_details?.reasoning_tokens??null}:{}),elapsedMs:Date.now()-t,tokens:{input:u.input_tokens??u.prompt_tokens??0,output:u.output_tokens??u.completion_tokens??0,cached:u.input_tokens_details?.cached_tokens??u.prompt_cache_hit_tokens??0,writes:u.input_tokens_details?.cache_write_tokens??0,ttl12:u.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens??0,reasoning:u.output_tokens_details?.reasoning_tokens??u.completion_tokens_details?.reasoning_tokens??0}}};
+ }catch(e){
+  if(stage&&e instanceof PublicError)throw new PublicError(stages[phase]+' · '+modeLabel(stage)+' · '+e.message,e.code);
+  throw e;
+ }
 }
 export async function handle(req,env){
  const user=req.headers.get('oai-authenticated-user-id'),u=new URL(req.url),path=u.pathname.slice(5);

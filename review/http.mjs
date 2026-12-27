@@ -33,7 +33,7 @@ export function reviewServer({origin,store,apiKey,send,timeout,pack=null}){
    res.end(type==='application/json'?JSON.stringify(value):value);
   }
   try{
-   if(get&&path==='/healthz')return output(200,{ok:true,version:'6.15.4'});
+   if(get&&path==='/healthz')return output(200,{ok:true,version:'6.15.5-rc.1'});
    const trusted=(!req.headers.origin||req.headers.origin===origin)&&(!post||req.headers.origin===origin)
     &&!['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
    requireThat(req.headers.host===host&&(trusted||get&&path==='/'),'请从评审站点访问。',403);

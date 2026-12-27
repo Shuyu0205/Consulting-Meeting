@@ -1,6 +1,6 @@
 {
   "name": "contra-personal",
-  "version": "6.15.4",
+  "version": "6.15.5-rc.1",
   "private": true,
   "type": "module",
   "scripts": {

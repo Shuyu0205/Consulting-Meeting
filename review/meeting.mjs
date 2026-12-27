@@ -1,5 +1,5 @@
 import {deliberate} from '../web/council.js';
-import {deepBase,deepModel,matchesModel} from '../web/model-id.js';
+import {deepBase,deepModel,matchesModel,modeLabel,stages} from '../web/model-id.js';
 import {requestFor,parseReply,ReplyError} from '../server/prompts.js';
 import {Fault,hash,secret,requireThat} from './ledger.mjs';
 
@@ -47,7 +47,7 @@ function checkedTurn(x,rows){
  requireThat((!heardAside||pending)&&(lane==='aside'?heardAside&&asideSeat===pending?.id:!asideSeat),'插问未生效。');
  return {seq,lane,answer,page,asideSeat,replyTo,heardAside,pickup};
 }
-export function meetings(store,apiKey,send=fetch,timeout=150000){
+export function meetings(store,apiKey,send=fetch,timeout=Infinity){
  const active=new Map(),retry=new Map();
  function stop(owner,forget=true){
   active.get(owner)?.abort();if(forget)retry.delete(owner);
@@ -102,13 +102,16 @@ export function meetings(store,apiKey,send=fetch,timeout=150000){
   async function run(phase,seat,input){
    alive();
    const id=hash(JSON.stringify([phase,seat,input]));
-   if(cache.map.has(id))return cache.map.get(id);
+   if(cache.map.has(id)){
+    const saved=cache.map.get(id);
+    return {value:saved.value,meta:{...saved.meta,reused:true}};
+   }
    progress(job);
-   const {schema,body}=requestFor(engine,phase,input);
+   const {schema,body,stage}=requestFor(engine,phase,input);
    const payload=JSON.stringify(body);
    requireThat(payload.length<500000,'本轮资料过长，请精简。',413);
    const ticket=store.reserve(key,phase,body.max_tokens);
-   const start=Date.now(),timer=AbortSignal.timeout(timeout);
+   const start=Date.now(),timer=AbortSignal.timeout(Math.min(timeout,stage.timeoutMs));
    const combined=AbortSignal.any([ctrl.signal,timer]);
    let settled=false;
    try{
@@ -127,23 +130,23 @@ export function meetings(store,apiKey,send=fetch,timeout=150000){
     requireThat(settled,'未获得有效用量，已保留最高额度。',502);
     alive();
     const reply={value:parseReply(result,schema),meta:{live:true,provider:engine.provider,base:engine.base,requested:engine.model,actual:result.model,
-     seat,phase,elapsedMs,tokens:{input:u.prompt_tokens,output:u.completion_tokens,cached:u.prompt_cache_hit_tokens||0,reasoning:u.completion_tokens_details?.reasoning_tokens||0}}};
+     seat,phase,...stage,reportedReasoning:u.completion_tokens_details?.reasoning_tokens??null,elapsedMs,tokens:{input:u.prompt_tokens,output:u.completion_tokens,cached:u.prompt_cache_hit_tokens||0,reasoning:u.completion_tokens_details?.reasoning_tokens||0}}};
     cache.map.set(id,reply);
     return reply;
    }catch(e){
-    if(e instanceof Fault)throw e;
-    if(e instanceof ReplyError)throw new Fault('DeepSeek '+e.message+'。',502);
-    throw new Fault(timer.aborted?'DeepSeek 请求超时。':ctrl.signal.aborted?'本轮已取消。':'DeepSeek 连接或返回数据异常。',502);
+    const problem=e instanceof Fault||e instanceof ReplyError?e.message:
+     timer.aborted?'DeepSeek 请求超时。':ctrl.signal.aborted?'本轮已取消。':'DeepSeek 连接或返回数据异常。';
+    throw new Fault(stages[phase]+' · '+modeLabel(stage)+' · '+problem,e instanceof Fault?e.status:502);
    }finally{if(!settled)store.settle(ticket,null,Date.now()-start)}
   }
   try{
-   const {row,memory}=await deliberate(room.setup,rows,x.revisit&&x.seq===1?{}:room.memory,body,run,job);
+   const {row,memory}=await deliberate(room.setup,rows,x.revisit&&x.seq===1?{}:room.memory,body,run,job,{overlap:true});
    alive();
    if(!body.heardAside&&rows.length)rows.at(-1).reactions=rows.at(-1).reactions.filter(r=>r.kind!=='interrupt');
    if(x.revisit)row.previousAudit=[...(last.previousAudit||[]),last.audit];
    store.save(key,{...room,rows:[...rows,row],memory});
    if(['listening','withheld'].includes(row.state)){
-    for(const [id,res] of cache.map)if(res.meta.phase==='host'||res.meta.phase==='check'&&res.meta.seat===room.setup.board.highest)cache.map.delete(id);
+    for(const [id,res] of cache.map)if(res.meta.phase==='host'||res.meta.hostCheck)cache.map.delete(id);
    }else retry.delete(owner);
    return row;
   }finally{

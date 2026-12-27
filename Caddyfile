@@ -4,7 +4,7 @@
         -Server
         Strict-Transport-Security "max-age=86400"
     }
-    reverse_proxy 127.0.0.1:3616 {
+    reverse_proxy 127.0.0.1:3617 {
         transport http {
             dial_timeout 5s
         }

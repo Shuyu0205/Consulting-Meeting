@@ -186,6 +186,7 @@ test('one failed provider step has no automatic retry and can be resumed explici
  const result=await v.turn(a,await v.grant(a));
  assert.equal(result.result.state,'discuss');
  assert.equal(v.stats.n,12);
+ assert.equal(result.result.inference.filter(x=>x.reused).length,10);
 });
 test('wrong model and timeout do not create any conversation or use a second provider',async t=>{
  for(const timed of [false,true]){
@@ -241,9 +242,17 @@ test('review web entry through HTTP, explicit permission, streamed simulated rec
  click('start');await until(()=>!el('meeting').hidden);
  const submit=text=>{el('answer').value=text;el('answer').dispatchEvent(new w.Event('input',{bubbles:true}));click('send')};
  submit('opening');
- assert.equal(v.stats.n,0);click('approve-send');click('confirm-release');
+ assert.equal(v.stats.n,0);
+ assert.match(el('modal').textContent,/高强度思考/);
+ assert.match(el('modal').textContent,/非思考/);
+ click('approve-send');click('confirm-release');
  await until(()=>el('record').textContent.includes('cM'));
  assert.equal(v.stats.n,14);
+ click('history');
+ assert.match(el('modal').textContent,/请求非思考/);
+ assert.match(el('modal').textContent,/请求高强度思考/);
+ assert.match(el('modal').textContent,/推理 未报告/);
+ click('resume');
  submit('wrap');
  await until(()=>v.stats.n>=25&&!el('answer').value);
  assert.equal(v.store().summary().used.n,25);
@@ -275,4 +284,31 @@ test('unapproved preset and altered upstream cannot be enabled by an invitation'
   assert.equal((await v.req('/api/permission',a,b)).status,403);
  }
  assert.equal(v.stats.n,0);
+});
+
+test('server uses real phase boundaries, records modes and checks the chair separately before closing',async t=>{
+ const sent=[];
+ const v=await lab(t,{send:async body=>{
+  const message=JSON.parse(body.messages[1].content);
+  sent.push([body.model,body.thinking.type,body.reasoning_effort,message.当轮?.主持动作]);
+  return protocol(body);
+ }});
+ const a=await v.login(),b=await v.grant(a);
+ const first=await v.turn(a,b);
+ const final=await v.turn(a,{...b,seq:2,lane:'main',replyTo:1,answer:'wrap'});
+ assert.equal(final.result.state,'ended');
+ for(const r of [first.result,final.result]){
+  assert.equal(r.inference.filter(x=>x.phase==='seat'&&x.effort==='high').length,3);
+  for(const m of r.inference){
+   assert.equal(m.actual,engine.model);
+   assert(Number.isFinite(m.offsetMs)&&m.doneMs>=m.offsetMs);
+   if(['check','read','plan'].includes(m.phase))assert.equal(m.thinking,'disabled');
+  }
+ }
+ const host=r=>r.result.inference.find(x=>x.phase==='host');
+ assert.equal(host(first).thinking,'disabled');
+ assert.equal(host(final).effort,'high');
+ assert.equal(final.result.inference.filter(x=>x.hostCheck&&x.phase==='check').length,1);
+ assert.deepEqual(sent.at(-1),[engine.model,'disabled',undefined,'闭会']);
+ assert.equal(v.store().summary().used.n,20);
 });

@@ -1,3 +1,4 @@
+import {officialPro,proSummary,modeLabel} from './model-id.js';
 import {client,keepDeck,endTab,library,dropOldMaterial} from './client.js';
 /* 6.15 private meeting. Only the local session host owns committed turns. */
 import {esc as h,icon,modal,close,toast,levels,power,pad,download} from './ui.js';
@@ -72,6 +73,7 @@ function permission(proceed=null){
  modal('本场材料与模型授权',`<div class="outbound">
    <div class="well"><b>${h(title(source.title))}</b> · ${source.pages.length} 页<br>${h(goal)}</div>
    <ul>${currentPlan()}</ul>
+   ${[targets.engine,...Object.values(targets.seatModels)].some(officialPro)?'<p>DeepSeek V4 Pro · '+proSummary+'</p>':''}
    <p>各席会独立研读可提取的方案文字，后续使用相关原文、会议目标、角色资料、已提交发言和此前判断。本站为本次调用处理方案文字，原文件、图片、录音、私人标注与未发草稿不发送。</p>
    <p>${count?'下一轮最多 '+(count+1)+' 次模型请求。':''}${catalogue.review?'费用计入主办方额度。':''}按服务商实际用量计费，长方案和更多席位会增加费用。取消无法撤回已发请求。</p>
    <p class="note">仅本标签页本次会谈有效，最长两小时。换材料或模型需重新确认。可随时在两轮之间关闭外发。</p>
@@ -100,7 +102,7 @@ function permission(proceed=null){
 async function providerSettings(id=''){
  if(catalogue.review){
   const use=latest()?.inference?.at(-1)?.actual;
-  modal('本场模型与权限','<p>DeepSeek · '+h(catalogue.default)+' · 高强度思考</p>'+
+  modal('本场模型与权限','<p>DeepSeek · '+h(catalogue.default)+'</p>'+note(proSummary)+
    note('主办方已固定服务及型号。仅在你确认本场材料外发后才调用。')+
    note(use?'上轮实际返回 '+h(use):'本场尚无实际推理记录。')+
    note('登录有效至 '+new Date(globalThis.contraReview.expires).toLocaleString()+'。请在退出前保存纪要。'));
@@ -837,7 +839,10 @@ function callLines(r){
  return (r.inference||[]).map(c=>{
    const usage=c.tokens&&Number.isFinite(c.tokens.input)&&Number.isFinite(c.tokens.output)?
       ' · 输入 '+c.tokens.input+' / 输出 '+c.tokens.output+' tokens':'';
-   return [c.seat?role(c.seat):'会议默认',steps[c.phase],c.provider==='openai'?'OpenAI':c.base,c.actual].join(' · ')+usage;
+   const request=c.thinking?' · 请求'+modeLabel(c)+(c.reused?' · 已复用，未再请求':''):'';
+   const timing=c.thinking&&!c.reused?' · '+(c.elapsedMs/1000).toFixed(1)+' 秒（本轮 '+(c.offsetMs/1000).toFixed(1)+'–'+(c.doneMs/1000).toFixed(1)+' 秒，上限 '+c.timeoutMs/1000+' 秒）':'';
+   const counters=c.thinking?' · 缓存 '+c.tokens.cached+' / 推理 '+(c.reportedReasoning??'未报告'):'';
+   return [c.seat?role(c.seat):'会议默认',c.hostCheck?'主持发言核验':steps[c.phase],c.provider==='openai'?'OpenAI':c.base,c.actual].join(' · ')+request+timing+usage+counters;
  });
 }
 function exportMinutes(){
@@ -880,7 +885,7 @@ function review(ending=false){
    ${replies(r).map(q=>`<p class="sub"><b>${h(role(q.id))} · ${h(extraLabel(q))}</b>${h(q.text)} ${q.refs?.map(jumpLink).join(' ')||''}</p>`).join('')}
    ${r.resume?note(({continue:'回到原问题',closed:'本席已收束',reframe:'主议题已更新'}[r.resume.kind])+'　'+(r.resume.text!==r.text?r.resume.text:'')):''}
    <details><summary>取舍与材料依据</summary>${decision(r)||basis(r)}${auditHTML(r)}</details>
-   ${r.inference?.length?`<details><summary>实际模型与用量 · ${r.inference.length} 次请求</summary>${callLines(r).map(note).join('')}</details>`:''}
+   ${r.inference?.length?`<details><summary>实际模型与用量 · ${r.inference.length} 条记录</summary>${callLines(r).map(note).join('')}</details>`:''}
    <details><summary>当时的立场</summary>
     ${(r.positions||[]).map(z=>`<p><b>${h(role(z.id))}</b>　${h(levels[z.support+2])} · 信任${h(trusts[z.trust+2])}
       · ${h(z.assessed?views[z.issue]||'待核实':'无新判断')}</p>${z.reason?note(z.reason):''}`).join('')}

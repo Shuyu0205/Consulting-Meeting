@@ -1,6 +1,6 @@
 services:
   review:
-    image: contra-review:6.15.4
+    image: contra-review:6.15.5-rc.1
     build: .
     restart: "no"
     read_only: true
@@ -18,7 +18,7 @@ services:
       REVIEW_FOLIO_SHA256: ${REVIEW_FOLIO_SHA256:-}
       REVIEW_KEY_FILE: /run/secrets/review
     ports:
-      - 127.0.0.1:3616:3616
+      - 127.0.0.1:3617:3616
     volumes:
       - review-data:/data
     secrets:
@@ -28,4 +28,4 @@ secrets:
     file: ./secrets/deepseek
 volumes:
   review-data:
-    name: contra-review-data
+    name: contra-review-6155-rc-data

@@ -1,4 +1,4 @@
-import {matchesModel,deepBase,deepModel} from './model-id.js';
+import {proSummary,matchesModel,deepBase,deepModel} from './model-id.js';
 // Profile aliases are server-issued. Only a confirmed target leaves this panel.
 import {esc as h, icon} from './ui.js';
 import {service,signature,roleOverride,assigned} from './route.js';
@@ -174,7 +174,7 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     const profile=starting?paired(current):options.find(p=>p.configured)||options[0];
     const base=starting?current.base:profile?.base||'';
     const model=starting?current.model:openai?cap.default||'':base===deepBase?deepModel:'';
-    const hint=openai?'由本站服务端连接 OpenAI，密钥不会返回浏览器。':'DeepSeek V4 Pro 使用官方地址，开启高强度思考。其他服务请先改上方地址，再绑定该服务自己的密钥。每个域名独立加密保存一把，可替换或删除。';
+    const hint=openai?'由本站服务端连接 OpenAI，密钥不会返回浏览器。':'DeepSeek V4 Pro 使用官方地址。'+proSummary+'其他服务请先改上方地址，再绑定该服务自己的密钥。每个域名独立加密保存一把，可替换或删除。';
     byId('ms-form').innerHTML=`
       <div class="ms-address">
         <label for="api-base">服务地址
