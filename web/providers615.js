@@ -1,3 +1,4 @@
+import {matchesModel,deepBase,deepModel} from './model-id.js';
 // Profile aliases are server-issued. Only a confirmed target leaves this panel.
 import {esc as h, icon} from './ui.js';
 import {service,signature,roleOverride,assigned} from './route.js';
@@ -17,8 +18,6 @@ const looksLikeKey = text => /^(?:sk-(?:(?:proj|admin|svcacct)-|[a-zA-Z0-9_-]{24
 const keyWarning = '请在兼容服务的「独立 API Key」栏输入密钥。';
 const baseOf = value => value.trim().replace(/\/$/,'');
 const sameProfile = (a,b) => a.provider===b.provider && a.base===b.base && a.credential===b.credential;
-const reportedId = (id,expected) => typeof id==='string' &&
-  (id===expected||id.startsWith(expected)&&/^-\d{4}-\d{2}-\d{2}$/.test(id.slice(expected.length)));
 const providers = [['openai','OpenAI'],['compatible','DeepSeek / 其他兼容服务']];
 const stageName = ['会前准备','参会沙盘','正式会谈','离场复盘'];
 const strokes = {
@@ -174,8 +173,8 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
     // Do not silently replace an unavailable profile with a different configured one.
     const profile=starting?paired(current):options.find(p=>p.configured)||options[0];
     const base=starting?current.base:profile?.base||'';
-    const model=starting?current.model:openai?cap.default||'':'';
-    const hint=openai?'由本站服务端连接 OpenAI，密钥不会返回浏览器。':'DeepSeek 默认使用官方地址。其他服务请先改上方地址，再绑定该服务自己的密钥。每个域名独立加密保存一把，可替换或删除。';
+    const model=starting?current.model:openai?cap.default||'':base===deepBase?deepModel:'';
+    const hint=openai?'由本站服务端连接 OpenAI，密钥不会返回浏览器。':'DeepSeek V4 Pro 使用官方地址，开启高强度思考。其他服务请先改上方地址，再绑定该服务自己的密钥。每个域名独立加密保存一把，可替换或删除。';
     byId('ms-form').innerHTML=`
       <div class="ms-address">
         <label for="api-base">服务地址
@@ -342,7 +341,7 @@ export function openSettings({cap,engine,last=null,pinned='',scope='',stage=0,ac
       const result=await api('probe',target,task.signal);
       if(!currentRequest())return;
       if(result.live!==true||result.provider!==target.provider||result.base!==target.base||
-        result.requested!==target.model||!reportedId(result.actual,target.model))
+        result.requested!==target.model||!matchesModel(target,result.actual))
         throw Error('实际服务或模型与测试请求不一致。');
       const duration=result.elapsedMs?' · '+(result.elapsedMs/1000).toFixed(1)+' 秒':'';
       const when=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});

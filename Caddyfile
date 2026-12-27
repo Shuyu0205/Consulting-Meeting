@@ -1,0 +1,12 @@
+# Run on the host, with REVIEW_ORIGIN set to the application's exact HTTPS origin.
+{$REVIEW_ORIGIN} {
+    header {
+        -Server
+        Strict-Transport-Security "max-age=86400"
+    }
+    reverse_proxy 127.0.0.1:3616 {
+        transport http {
+            dial_timeout 5s
+        }
+    }
+}

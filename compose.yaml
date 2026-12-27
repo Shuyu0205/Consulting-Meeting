@@ -1,0 +1,31 @@
+services:
+  review:
+    image: contra-review:6.15.4
+    build: .
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      REVIEW_ENABLED: ${REVIEW_ENABLED:-no}
+      REVIEW_ORIGIN: ${REVIEW_ORIGIN:-}
+      REVIEW_REGION_APPROVED: ${REVIEW_REGION_APPROVED:-no}
+      REVIEW_RATE_APPROVED: ${REVIEW_RATE_APPROVED:-no}
+      REVIEW_TOTAL_CALLS: ${REVIEW_TOTAL_CALLS:-0}
+      REVIEW_TOTAL_MICRO_USD: ${REVIEW_TOTAL_MICRO_USD:-0}
+      REVIEW_FOLIO_APPROVED: ${REVIEW_FOLIO_APPROVED:-no}
+      REVIEW_FOLIO_SHA256: ${REVIEW_FOLIO_SHA256:-}
+      REVIEW_KEY_FILE: /run/secrets/review
+    ports:
+      - 127.0.0.1:3616:3616
+    volumes:
+      - review-data:/data
+    secrets:
+      - review
+secrets:
+  review:
+    file: ./secrets/deepseek
+volumes:
+  review-data:
+    name: contra-review-data

@@ -73,11 +73,11 @@ function permission(proceed=null){
    <div class="well"><b>${h(title(source.title))}</b> · ${source.pages.length} 页<br>${h(goal)}</div>
    <ul>${currentPlan()}</ul>
    <p>各席会独立研读可提取的方案文字，后续使用相关原文、会议目标、角色资料、已提交发言和此前判断。本站为本次调用处理方案文字，原文件、图片、录音、私人标注与未发草稿不发送。</p>
-   <p>${count?'下一轮最多 '+(count+1)+' 次模型请求。':''}按服务商实际用量计费，长方案和更多席位会增加费用。取消无法撤回已发请求。</p>
+   <p>${count?'下一轮最多 '+(count+1)+' 次模型请求。':''}${catalogue.review?'费用计入主办方额度。':''}按服务商实际用量计费，长方案和更多席位会增加费用。取消无法撤回已发请求。</p>
    <p class="note">仅本标签页本次会谈有效，最长两小时。换材料或模型需重新确认。可随时在两轮之间关闭外发。</p>
    ${enabled?'':`<label class="release-check"><input type="checkbox" id="approve-send">我有权将本场内容发送给以上模型，并确认会产生 API 费用。</label>`}
    <p role="alert" class="error" id="release-error" hidden></p>
-   <div class="actions">${action('release-back','返回','link')}${action('release-models','更改模型','link')}${action('confirm-release',enabled?'关闭外发':proceed?'授权并提交本次发言':'仅授权，暂不发送','primary')}</div></div>`);
+   <div class="actions">${action('release-back','返回','link')}${action('release-models',catalogue.review?'查看模型':'更改模型','link')}${action('confirm-release',enabled?'关闭外发':proceed?'授权并提交本次发言':'仅授权，暂不发送','primary')}</div></div>`);
  const btn=el('confirm-release'),check=el('approve-send');
  if(check){btn.disabled=true;check.onchange=()=>btn.disabled=!check.checked}
  el('release-back').onclick=close;
@@ -98,6 +98,14 @@ function permission(proceed=null){
  };
 }
 async function providerSettings(id=''){
+ if(catalogue.review){
+  const use=latest()?.inference?.at(-1)?.actual;
+  modal('本场模型与权限','<p>DeepSeek · '+h(catalogue.default)+' · 高强度思考</p>'+
+   note('主办方已固定服务及型号。仅在你确认本场材料外发后才调用。')+
+   note(use?'上轮实际返回 '+h(use):'本场尚无实际推理记录。')+
+   note('登录有效至 '+new Date(globalThis.contraReview.expires).toLocaleString()+'。请在退出前保存纪要。'));
+  return;
+ }
  if(!remoteMode()||requesting)return;
  const last=results.flatMap(t=>t.inference||[]).reverse().find(m=>!id?m.phase==='plan':m.seat===id);
  const config={...routes(),board};
@@ -655,8 +663,10 @@ function outcomeHTML(){
 }
 async function finishNow(){
  if(busy||!session)return;
- close();finished=true;lastFailure=null;
- await call('finish',{session});
+ close();
+ try{await call('finish',{session})}
+ catch{status('结束未确认，请保存纪要后重试。',true);return}
+ finished=true;lastFailure=null;
  if(lease)try{await revoke()}catch{lease=null}
  floor();controls();remember();review(true);
 }
@@ -1170,6 +1180,7 @@ function voice(){
    });
  }
  for(const id of ['mic','aside-mic']){
+   if(!dictation?.supported)el(id).textContent='听写不可用 · 可键入';
    el(id).title=dictation?.supported?'本机听写普通话，可在发送前修改':'此处听写不可用，请使用键盘';
    el(id).onclick=()=>{
      if(busy)return;
@@ -1229,7 +1240,7 @@ async function init(){
    }
    finished=!!(snapshot?.ended||old?.finished);
    if(remoteMode()){
-     const p=catalogue.providers.find(x=>x.provider==='openai');
+     const p=catalogue.review?catalogue.providers[0]:catalogue.providers.find(x=>x.provider==='openai');
      routing=old?.routing||{engine:{base:p.base,provider:p.provider,credential:p.credential,model:catalogue.default},seatModels:{}};
      workload=snapshot?.workload||0;
    }

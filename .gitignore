@@ -7,3 +7,9 @@ dist/
 owner/
 .openai/
 *.tar
+
+review-data/
+secrets/
+approved/
+*.sqlite*
+*.zip

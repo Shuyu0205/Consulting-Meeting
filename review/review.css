@@ -1,0 +1,9 @@
+.login{background:#eef2ee;color:#133e36;font:16px/1.7 system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;margin:0}
+.login main{margin:24px;padding:clamp(22px,6vw,46px);border:1px solid #d6ded9;max-width:400px;background:white;border-radius:16px}
+.login small{font-weight:600;letter-spacing:2px;color:#287062}
+.login h1{margin:24px 0 8px;font-size:27px}
+.login p,.login footer{color:#47685f}.login footer{font-size:14px;border-top:1px solid #dce7e3;padding-top:18px}
+.login form{margin:28px 0 20px}.login label{font-weight:600}.login button,.login input{box-sizing:border-box;width:100%;font:inherit;padding:10px 12px;border-radius:7px}
+.login input{border:1px solid #94b6ac;margin:6px 0 14px}.login button{background:#125b50;color:white;cursor:pointer;border:none}.login [role=alert]{color:#993e12}
+.mast .tools{flex-wrap:wrap}#signout{font-size:14px}
+@media(max-width:1100px){.mast .version{display:none}}

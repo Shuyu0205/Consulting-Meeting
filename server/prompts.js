@@ -1,3 +1,4 @@
+import {officialPro} from '../web/model-id.js';
 const str={type:'string'},flag={type:'boolean'},opt=(...values)=>({type:'string',enum:values});
 const strings={type:'array',items:str};
 const notes={type:'array',items:{type:'object',properties:{group:opt('pending','actions'),n:{type:'integer'},id:str,quote:str},required:['group','n','id','quote'],additionalProperties:false}};
@@ -36,17 +37,39 @@ export function requestFor(m,phase,input){
   if(/^gpt-[56]/.test(m.model)&&!m.model.includes('pro'))body.reasoning={effort:'low'};
   return {schema,path:'/responses',body};
  }
- return {schema,path:'/chat/completions',body:{model:m.model,stream:false,max_tokens:Math.max(2048,limit),response_format:{type:'json_object'},messages:[{role:'system',content:guide+' 只输出符合以下结构的 JSON，全部字段必填。'+JSON.stringify(schema)},{role:'user',content}]}};
+ const pro=officialPro(m);
+ const example=type=>type.enum?.[0]??({string:'',boolean:false,array:[],integer:1})[type.type];
+ const sample=JSON.stringify(Object.fromEntries(Object.entries(schema.properties).map(([key,type])=>[key,example(type)])));
+ const format=' 只输出符合以下结构的 JSON，全部字段必填。'+JSON.stringify(schema)+
+  (pro?' JSON 结构示例，仅示意字段类型，内容与枚举必须按本次事实判断。'+sample:'');
+ return {schema,path:'/chat/completions',body:{model:m.model,stream:false,
+  ...(pro?{thinking:{type:'enabled'},reasoning_effort:'high'}:{}),
+  max_tokens:pro?({probe:4096,plan:12288,host:12288}[phase]||8192):Math.max(2048,limit),
+  response_format:{type:'json_object'},messages:[{role:'system',content:guide+format},{role:'user',content}]}};
+}
+export class ReplyError extends Error {
+ constructor(kind){
+  super(({empty:'模型返回了空白内容',length:'模型输出达到上限，内容被截断',refused:'服务拒绝了本次生成',schema:'模型输出不符合本次结构',incomplete:'模型未完成输出'})[kind]);
+  this.kind=kind;
+ }
+}
+function conforms(v,t){
+ if(t.enum&&!t.enum.includes(v))return false;
+ if(t.type==='array')return Array.isArray(v)&&v.every(x=>conforms(x,t.items));
+ if(t.type==='object')return !!v&&typeof v==='object'&&!Array.isArray(v)&&
+  Object.keys(v).every(k=>Object.hasOwn(t.properties,k))&&t.required.every(k=>conforms(v[k],t.properties[k]));
+ return t.type==='integer'?Number.isSafeInteger(v):typeof v===t.type;
 }
 export function parseReply(r,schema){
- if(r.status&&r.status!=='completed'||r.choices?.[0]?.finish_reason&&r.choices[0].finish_reason!=='stop')throw Error();
- const payload=r.output?.flatMap(o=>o.content||[]).filter(o=>o.type==='output_text').map(o=>o.text).join('')||r.choices?.[0]?.message?.content;
- const v=JSON.parse(payload);
- return Object.fromEntries(Object.entries(schema.properties).map(([k,type])=>{
-  const x=v[k];
-  if((type.type==='array'?(!Array.isArray(x)||!['notes','items'].includes(k)&&!x.every(a=>typeof a==='string')):typeof x!==type.type)||type.enum&&!type.enum.includes(x))throw Error();
-  if(k==='items'&&!x.every(n=>n&&Object.keys(item).filter(f=>f!=='refs').every(f=>typeof n[f]==='string')&&Array.isArray(n.refs)&&n.refs.every(v=>typeof v==='string')&&item.state.enum.includes(n.state)))throw Error();
-  if(k==='notes'&&!x.every(n=>n&&Number.isInteger(n.n)&&['pending','actions'].includes(n.group)&&typeof n.id==='string'&&typeof n.quote==='string'))throw Error();
-  return [k,x];
- }));
+ const choice=r?.choices?.[0],finish=choice?.finish_reason;
+ const parts=Array.isArray(r?.output)?r.output.flatMap(o=>o.content||[]):[];
+ if(choice?.message?.refusal||parts.some(x=>x.type==='refusal')||['content_filter','refusal'].includes(finish))throw new ReplyError('refused');
+ if(finish==='length'||r?.incomplete_details?.reason==='max_output_tokens')throw new ReplyError('length');
+ if(choice&&finish!=='stop'||r?.status&&r.status!=='completed')throw new ReplyError('incomplete');
+ const payload=parts.filter(o=>o.type==='output_text').map(o=>o.text).join('')||choice?.message?.content;
+ if(typeof payload!=='string'||!payload.trim())throw new ReplyError('empty');
+ let value;
+ try{value=JSON.parse(payload)}catch{throw new ReplyError('schema')}
+ if(!conforms(value,schema))throw new ReplyError('schema');
+ return value;
 }

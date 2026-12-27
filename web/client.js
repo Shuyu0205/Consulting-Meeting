@@ -2,6 +2,7 @@ import {deliberate,workloadFor} from './council.js';
 const id=()=>crypto.randomUUID();
 const gone=()=>Object.assign(Error('本标签页的会谈已关闭，请重新进入。'),{code:410});
 const name='contra615.turns';
+const review=globalThis.contraReview;
 let checkpoint=null;
 export function dropOldMaterial(){
  try{
@@ -10,7 +11,7 @@ export function dropOldMaterial(){
  }catch{sessionStorage.removeItem(name)}
 }
 export async function library(){
- const r=await fetch('/material/index.json',{cache:'no-store',mode:'same-origin',redirect:'error'});
+ const r=await fetch('/material/index.json',{headers:review?.headers,cache:'no-store',mode:'same-origin',redirect:'error'});
  if(!r.ok)throw Error('请重新登录后打开私有材料。');
  const doc=await r.json();
  if(doc&&(!doc.index.length||doc.index.some(t=>!doc.pages[t.p-1]?.text.includes(t.quote))))throw Error('原页与页面索引不一致。请重新加载。');
@@ -24,7 +25,8 @@ function save(s){
 }
 export function endTab(){checkpoint=null;state=null;sessionStorage.removeItem(name);jobs.clear()}
 async function api(path,data,signal){
- const res=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'X-Contra':'615','Content-Type':'application/json'},mode:'same-origin',credentials:'same-origin',redirect:'error',body:data?JSON.stringify(data):undefined,cache:'no-store',signal});
+ const res=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{...review?.headers,'X-Contra':'615','Content-Type':'application/json'},mode:'same-origin',credentials:'same-origin',redirect:'error',body:data?JSON.stringify(data):undefined,cache:'no-store',signal});
+ if(res.status===401&&review)review.exit();
  const json=await res.json().catch(()=>({detail:'会谈服务暂时不可用，请刷新并重新登录。'}));
  if(!res.ok||json.detail)throw Object.assign(Error(json.detail||'模型服务未完成本次请求。'),{code:res.status});
  return json;
@@ -96,7 +98,11 @@ export async function client(path,b,source){
  if(path.startsWith('job/')||path==='cancel'){
   const job=jobs.get(b?.job||path.slice(4));
   if(!job)throw gone();
-  if(path==='cancel'&&job.state==='running'){checkpoint=null;job.state='cancelled';job.ctrl.abort()}
+  if(path==='cancel'&&job.state==='running'){
+   checkpoint=null;job.state='cancelled';job.ctrl.abort();
+   // Some reverse proxies keep the upstream request alive after a disconnect.
+   if(review)await api('permission',{session:state.session,enabled:false},AbortSignal.timeout(4000)).catch(()=>{});
+  }
   return job;
  }
  if(!state||state.session!==b.session)throw gone();
@@ -104,6 +110,7 @@ export async function client(path,b,source){
  const results=b.revisit?state.results.slice(0,-1):state.results;
  if(path==='permission')return api(path,b.enabled?{...b,setup}:b);
  if(path==='finish'){
+  if(review)await api('finish',{session});
   state.ended=true;save(state);checkpoint=null;return {};
  }
  if(state.ended||results.at(-1)?.state==='ended')throw Object.assign(Error('会议已结束。'),{code:400});
@@ -126,7 +133,8 @@ export async function client(path,b,source){
   partial.entries.set(key,reply);
   return reply;
  };
- deliberate(setup,results,b.revisit&&b.seq===1?{}:memory,b,run,job).then(({row,memory})=>{
+ const execute=review?review.run(b,job):deliberate(setup,results,b.revisit&&b.seq===1?{}:memory,b,run,job);
+ execute.then(({row,memory})=>{
   if(job.state!=='running'||state?.session!==session)return;
   if(!b.heardAside&&results.at(-1))results.at(-1).reactions=results.at(-1).reactions.filter(r=>r.kind!=='interrupt');
   if(partial.elapsed&&!b.revisit)row.seconds+=partial.elapsed/1000;
