@@ -117,7 +117,15 @@ async def act(ctx,model):
         r,meta=await provider.ask(model,'turn' if ctx['answer'] else 'opening',CONVERSATION+GUIDE,material(ctx),Council,ctx['pinned'])
     else:
         from .deliberate import simulate
-        r,meta=simulate(ctx),provider.metadata(model)
+        from .planning import lookup
+        if ctx.get('answer') and lookup(ctx):
+            # A registered host can run an offline inference worker. Keep the
+            # event loop available for the original pages and the other routes.
+            import asyncio
+            r = await asyncio.to_thread(simulate, ctx)
+        else:
+            r = simulate(ctx)
+        meta = provider.metadata(model)
     # The local demonstration shares the factual safeguards, not the
     # authority of independently called seats. It cannot grant a live vote.
     proof=None

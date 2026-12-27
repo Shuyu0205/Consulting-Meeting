@@ -347,6 +347,10 @@ class Forum:
         data['checks']=self.proof.hints(self.proof.answer+' '+self.proof.context,data['pages'])
         data['ask']=self.ctx['intent']=='clarify'
         guidance=BRIEF+HEARING+DISCUSS+(LEAD+ASSESS if lead else LISTEN)+(briefing.floor(self.ctx,self.people[k]) or ONE)+(CLOSE if chair else '')
+        if self.ctx['purpose']=='planning' and self.ctx['answer']:
+            from .continuity import THREAD, Thread
+            data['floorState'] = Thread.read(self.ctx).pointers()
+            guidance += THREAD
         if self.ctx['manual']:
             guidance+='\n主持人主动转到 requestedTopic。尚未收到新回答，请就该议题发言，原话摘录留空。'
         v,meta=await self.infer(k,mode,guidance,data,shape)
@@ -519,6 +523,13 @@ class Forum:
             has_spoken=any(t['prompt'].get('basisMethod')!='record' and t['prompt']['speaker']==k and t['prompt']['topic']==v['topic']
                            for t in self.ctx['turns']) or (self.speaker==k and self.topic==v['topic'])
             distinct=not has_spoken or (v['intervention']=='shift' and v['topic']!=self.topic)
+            if self.ctx['purpose']=='planning' and self.ctx['answer']:
+                # Changing topic or speaker is not a merit. A seat taking up a
+                # new proposal can pursue it even when its agenda id changed.
+                # A decisive, justified shift remains eligible.
+                return (wants and q not in asked, wants and v['decisive'],
+                        v['intervention']=='pursue' if wants else v['issue']=='reserved',
+                        professional, open_gate, person['influence'][v['topic']], 1-similarity)
             # A genuine reservation may be voiced even when nobody needs another question.
             return (wants and q not in asked, wants and v['decisive'], distinct if wants else v['issue']=='reserved',
                     professional,open_gate,v['topic']!=self.topic,1-similarity,person['influence'][v['topic']])

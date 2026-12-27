@@ -1,0 +1,148 @@
+{
+  "id": "rehearsal",
+  "title": "苇灯展览社巡展规划",
+  "board": {
+    "people": [
+      {
+        "id": "M",
+        "name": "总裁",
+        "title": "总裁",
+        "background": "",
+        "interests": "争取异地新客，同时稳住主馆团体客户。",
+        "concerns": "新市场值得进，但首站能否换个时点？",
+        "boundary": "统筹本季经营优先级。",
+        "support": 0,
+        "focus": [
+          "value",
+          "mandate",
+          "scope"
+        ],
+        "powers": {
+          "scope": "advise",
+          "system": "advise",
+          "staffing": "advise",
+          "value": "consent",
+          "mandate": "approve"
+        },
+        "influence": {
+          "scope": 2,
+          "system": 2,
+          "staffing": 2,
+          "value": 3,
+          "mandate": 3
+        }
+      },
+      {
+        "id": "F",
+        "name": "财务总监",
+        "title": "财务总监",
+        "background": "",
+        "interests": "守住续约收入，区分经营机会和已签业务。",
+        "concerns": "签约条件变化后，首站还能不能计入经营预期？",
+        "boundary": "负责经营计划与收益口径。",
+        "support": 1,
+        "focus": [
+          "value",
+          "scope"
+        ],
+        "powers": {
+          "scope": "consent",
+          "system": "advise",
+          "staffing": "advise",
+          "value": "consent",
+          "mandate": "advise"
+        },
+        "influence": {
+          "scope": 3,
+          "system": 1,
+          "staffing": 2,
+          "value": 3,
+          "mandate": 2
+        }
+      },
+      {
+        "id": "T",
+        "name": "运营负责人",
+        "title": "运营负责人",
+        "background": "",
+        "interests": "协调巡展和主馆排期，尽可能复用合作馆的人员。",
+        "concerns": "原定由合作馆讲解，条件改变后谁能到场？",
+        "boundary": "负责展览执行与讲师调配可行性。",
+        "support": -1,
+        "focus": [
+          "staffing",
+          "system"
+        ],
+        "powers": {
+          "scope": "advise",
+          "system": "consent",
+          "staffing": "consent",
+          "value": "advise",
+          "mandate": "advise"
+        },
+        "influence": {
+          "scope": 1,
+          "system": 3,
+          "staffing": 3,
+          "value": 2,
+          "mandate": 1
+        }
+      }
+    ],
+    "highest": "M",
+    "relations": [
+      {
+        "from": "F",
+        "to": "T",
+        "type": "协同",
+        "note": "共同论证可行范围与经营收益。"
+      },
+      {
+        "from": "F",
+        "to": "M",
+        "type": "汇报",
+        "note": "提供续约影响及经营假设。"
+      },
+      {
+        "from": "T",
+        "to": "M",
+        "type": "汇报",
+        "note": "说明巡展和主馆能否同时按期开展。"
+      }
+    ]
+  },
+  "purpose": "alignment",
+  "pages": [
+    {
+      "p": 1,
+      "title": "苇灯展览社巡展规划",
+      "text": "苇灯展览社巡展规划\n淡季巡展能否带来新客户\n主馆的团体客户大多在年度专场决定是否续约。\n展览社希望通过跨城巡展吸引新客户，同时保住主馆续约。\n本次听取修订意见，不决定签约或调配人员。\n虚构材料 / 经营规划征询会 1",
+      "kind": "text",
+      "tables": []
+    },
+    {
+      "p": 2,
+      "title": "可供巡展的展品",
+      "text": "可供巡展的展品\n首站可以展出复制件\n馆藏真迹只在主馆展出，不得外借。\n展览社已获许可，可以在外地展出复制件。\n原方案拟用复制件巡展，由合作馆自行讲解。\n虚构材料 / 经营规划征询会 2",
+      "kind": "text",
+      "tables": []
+    },
+    {
+      "p": 3,
+      "title": "首站档期与人员安排",
+      "text": "首站档期与人员安排\n驻场讲解会挤掉主馆的续约专场\n首站与主馆年度续约专场安排在同一周。\n现有排期可完成复制件布展。\n若由展览社派讲师驻场，主馆将无法按期举办续约专场。\n虚构材料 / 经营规划征询会 3",
+      "kind": "text",
+      "tables": []
+    },
+    {
+      "p": 4,
+      "title": "合作馆的最新来函",
+      "text": "合作馆的最新来函\n合作馆接受复制件，但要求展览社派讲师驻场\n合作馆已接受首站只展出复制件。\n对方将展览社派讲师驻场列为签约条件，尚未签约。\n合作馆尚未答复能否调整首站日期。\n虚构材料 / 经营规划征询会 4",
+      "kind": "text",
+      "tables": []
+    }
+  ],
+  "goal": "首站与主馆续约专场撞期，巡展计划应当怎样调整？",
+  "constraint": "保留主馆续约窗口。合作馆要求驻场，尚未同意改期。",
+  "outcome": "形成首站安排的修订意见，列清与合作馆再谈的条件。"
+}

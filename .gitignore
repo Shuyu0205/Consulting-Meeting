@@ -69,3 +69,13 @@ tmp/
 *.mp4
 *.html
 !v6/web/index.html
+
+# The following files are reviewed source and synthetic test fixtures.
+!/v6/web/work613.html
+!/v6/web/work614.html
+!/v6/web/work615.html
+!/ab613/context.json
+!/cases612.json
+!/demo614.json
+!/examples613/demo.pdf
+!/examples613/demo.pptx
