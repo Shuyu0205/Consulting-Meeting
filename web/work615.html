@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#102f31">
+  <title>CONTRA 中国好客户 · 会谈室 6.15 · 正式版</title>
+  <link rel="license" href="/licenses.txt">
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./work615.css">
+  <link rel="stylesheet" href="./table615.css">
+  <link rel="stylesheet" href="./settings.css">
+</head>
+<body>
+<header class="mast">
+  <div class="line">
+    <div class="brand"><img src="./mark.svg" alt="" width="32" height="32"><strong>CONTRA</strong><span>中国好客户</span></div>
+    <span class="version">6.15.2</span>
+    <nav class="tools" aria-label="会谈工具">
+      <button id="release" hidden>外发关闭</button>
+      <button id="model-settings" aria-label="模型设置" disabled><span class="dot"></span><span id="model-name">模型设置</span><i data-icon="settings"></i></button>
+      <button id="history" hidden aria-label="会谈记录"><i data-icon="history"></i><span>会谈记录</span></button>
+      <button id="end" hidden>结束会议</button>
+    </nav>
+  </div>
+</header>
+<main>
+  <noscript>请启用 JavaScript 后打开会谈室。</noscript>
+  <section id="loading" class="card"><span role="status">正在打开会谈室…</span><button id="reload" hidden>重新连接</button></section>
+  <section id="prepare" hidden aria-labelledby="prep-title">
+    <div class="heading">
+      <div><div class="eyebrow">MEETING BRIEF</div><h1 id="prep-title">会前准备</h1></div>
+      <span class="tag">私有会谈 · 仅收反馈</span>
+    </div>
+    <div class="prep-columns">
+      <article class="card agenda">
+        <div class="between chapter"><h2><i data-icon="slide"></i>汇报方案</h2><span class="label" id="fiction">会谈材料</span></div>
+        <input id="local-file" type="file" accept=".pdf,.pptx" hidden>
+        <div class="document">
+          <button id="preview" aria-label="查看全案" title="查看全案"></button>
+          <div class="document-caption">
+            <select id="case" aria-label="汇报方案"></select>
+            <div class="between"><span id="deck-count"></span><button class="link" id="open-deck">查看全案<i data-icon="right"></i></button></div>
+          </div>
+          <button id="import-file"><i data-icon="upload"></i>导入</button>
+          <button id="remove-file" hidden>移除</button>
+        </div>
+        <div class="import-note"><p id="import-info" role="status"></p></div>
+        <div id="rescue"></div>
+        <div class="times">
+          <div><label class="field" for="purpose">会议定位</label>
+          <select id="purpose">
+            <option value="planning">规划方向</option><option value="alignment">方案取舍</option><option value="review">评审准备</option>
+          </select></div>
+          <div><label class="field" for="total">计划会期</label><div class="duration"><input id="total" type="number" inputmode="numeric" min="5" max="480" value="60"><span>分钟</span></div></div>
+          <div><label class="field" for="opening">自由陈述</label><div class="duration"><input id="opening" type="number" inputmode="numeric" min="1" max="60" value="5"><span>分钟</span></div></div>
+        </div>
+        <p class="agenda-help">时长用于规划议程。材料在浏览器内解析，会谈结束前请保存纪要。</p>
+        <h2 class="objective-title"><i data-icon="flag"></i>本次审议目标<span class="tag">只收反馈</span></h2>
+        <label class="field" for="goal">需要管理层判断的取舍</label>
+        <textarea id="goal" maxlength="250" rows="2" placeholder="这次希望讨论哪一项选择？"></textarea>
+        <label class="field" for="constraint">已知前提与边界</label>
+        <textarea id="constraint" maxlength="150" rows="2" placeholder="哪些条件不变，哪些事实仍待确认？"></textarea>
+        <label class="field" for="outcome">希望带走的意见</label>
+        <textarea id="outcome" maxlength="150" rows="2" placeholder="下一版需要明确哪些方向？"></textarea>
+      </article>
+      <article class="card cast">
+        <div class="between chapter"><h2><i data-icon="people"></i>参会沙盘</h2><span class="hint"><b id="seat-count"></b>　<button class="link" type="button" id="add-person"><i data-icon="plus"></i>新增席位</button></span></div>
+        <div id="portraits"></div>
+        <div id="roster"></div>
+        <div class="roster-tools"><span>点击任一席位设置权责</span><button type="button" class="link" id="network">查看汇报与协作关系</button></div>
+        <div class="between chair-field"><label for="highest">公司最高决策席</label><select id="highest"></select></div>
+        <p class="note privacy"><i data-icon="lock"></i>本次只征求修订意见，公司职权不代表本次可审批。</p>
+      </article>
+    </div>
+    <div class="ready">
+      <div><p id="prep-status" role="status"></p><!-- archive-slot --></div>
+      <button id="start" class="primary">进入会谈<i data-icon="right"></i></button>
+    </div>
+  </section>
+  <section id="meeting" aria-labelledby="subject" hidden>
+    <div class="meeting-heading">
+      <div class="meet-title"><h1 id="subject"></h1><span class="tag" id="mandate"></span><button id="pocket" class="link" type="button" aria-label="查看当前方案页">原页</button></div>
+      <ol id="stage" class="agenda-track" aria-label="会议进程，时间为建议安排" aria-live="polite"></ol>
+    </div>
+    <div class="desk">
+      <div class="conversation">
+        <article class="card council">
+          <div id="room" aria-label="与会管理层"></div>
+          <div id="record" aria-live="polite"></div>
+        </article>
+        <section id="continuation" class="card" aria-live="polite" hidden></section>
+        <form id="compose" class="card">
+          <div class="between writer-title">
+            <label for="answer" id="writer">你的发言</label><span id="wordcount"></span>
+            <button type="button" class="link" id="hint" aria-expanded="false" aria-controls="direction"><i data-icon="lens"></i>回应方向</button>
+          </div>
+          <div id="direction" hidden></div>
+          <button type="button" class="pickup-note" id="main-pickup" hidden></button><textarea id="answer" rows="3" maxlength="5000" aria-describedby="status" placeholder="向各位说明你的判断…"></textarea>
+          <div id="main-tools" class="controls">
+            <button type="button" id="mic"><i data-icon="mic"></i>听写</button>
+            <span id="input-page"></span>
+            <button type="button" id="return-aside" hidden>回应插问</button>
+            <button id="send" class="primary" disabled>发言<i data-icon="arrow"></i></button>
+          </div>
+          <section id="interjection" hidden aria-label="临时插问">
+            <div class="between aside-title"><b id="aside-by"></b><span id="aside-refs"></span><button id="defer" type="button" class="link">稍后回应</button></div>
+            <p id="aside-text"></p>
+            <button type="button" class="pickup-note" id="aside-pickup" hidden></button><textarea id="aside-answer" aria-label="回应插问" rows="2" maxlength="1000" placeholder="单独回应这次插问，上方主稿保留…" aria-describedby="status"></textarea>
+            <div class="controls">
+              <button type="button" id="aside-mic"><i data-icon="mic"></i>听写</button>
+              <button id="aside-send" type="button" class="primary">回应插问<i data-icon="arrow"></i></button>
+            </div>
+          </section>
+          <div id="live-status"><div id="status" role="status" hidden></div>
+          <button type="button" id="discard" hidden>取消听写</button>
+          <button id="cancel" type="button" hidden>取消本次发言</button></div>
+        </form>
+      </div>
+      <aside class="folio" aria-label="案头材料">
+        <div class="card deck">
+          <div class="deck-bar"><h2 id="original">方案原页</h2>
+            <button id="spread" class="link" aria-pressed="false">三页连读</button>
+            <button id="enlarge" class="tool" title="放大原页" aria-label="放大原页"><i data-icon="expand"></i></button>
+          </div>
+          <div id="sheets"></div>
+          <div class="reader">
+            <button id="prev" aria-label="上一页"><i data-icon="prev"></i></button>
+            <select id="jump" aria-label="跳到指定页"></select><span id="count"></span>
+            <button id="next" aria-label="下一页"><i data-icon="next"></i></button>
+            <button id="annotate" class="link"><i data-icon="pin"></i>标注与引用</button>
+          </div>
+          <div id="refs"></div>
+          <div id="marked"></div>
+        </div>
+        <div class="card docket"><div class="between"><h2><i data-icon="flag"></i>审议目标</h2><button id="objective" class="link">详情</button></div>
+          <p id="key-goal"></p><div id="decision-box"><button id="decision" class="link"></button></div>
+        </div>
+        <div id="discussion" class="card" hidden></div>
+        <div id="movements" class="card" hidden></div>
+        <p id="notice" class="note"></p>
+      </aside>
+    </div>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="./voice.js"></script>
+<script type="module" src="./work615.js"></script>
+</body>
+</html>
