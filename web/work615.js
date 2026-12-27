@@ -73,7 +73,7 @@ function permission(proceed=null){
    <div class="well"><b>${h(title(source.title))}</b> · ${source.pages.length} 页<br>${h(goal)}</div>
    <ul>${currentPlan()}</ul>
    <p>各席会独立研读可提取的方案文字，后续使用相关原文、会议目标、角色资料、已提交发言和此前判断。本站为本次调用处理方案文字，原文件、图片、录音、私人标注与未发草稿不发送。</p>
-   <p>${count?'下一轮预计 '+count+' 至 '+(count+1)+' 次模型请求。':''}按服务商实际用量计费，长方案和更多席位会增加费用。取消无法撤回已发请求。</p>
+   <p>${count?'下一轮最多 '+(count+1)+' 次模型请求。':''}按服务商实际用量计费，长方案和更多席位会增加费用。取消无法撤回已发请求。</p>
    <p class="note">仅本标签页本次会谈有效，最长两小时。换材料或模型需重新确认。可随时在两轮之间关闭外发。</p>
    ${enabled?'':`<label class="release-check"><input type="checkbox" id="approve-send">我有权将本场内容发送给以上模型，并确认会产生 API 费用。</label>`}
    <p role="alert" class="error" id="release-error" hidden></p>
@@ -786,7 +786,7 @@ function decision(r){
   return `<h3>正在讨论的取舍 · ${h(d.track)}</h3>
     <p class="well">${h(d.current)}</p>
     <dl>
-      ${d.previousChoice?row('上一轮原话',d.previousChoice):''}
+      ${d.previousChoice?row('上一轮取舍',d.previousChoice):''}
       ${row('变动识别',pending?'所指未核清，未取消原建议':[d.change,d.status].join(' · '))}
       ${d.delta&&d.delta!==d.current?row('变化原句',d.delta):''}
       ${d.possibleChange?row('待核旧片段',d.possibleChange):''}
@@ -795,6 +795,7 @@ function decision(r){
       ${d.continuing?.length?row('相关条件待核',d.continuing.join(' / ')):''}
     </dl>
     ${note('变动与沿用条件由所选模型识别。仅收反馈，不表示公司授权。')}
+    ${r.agenda?.book?.items?.length?'<h3>整场审议 · 截至本轮顾问发言</h3>'+r.agenda.book.items.map(i=>'<p><b>'+h(i.key===r.agenda.book.active?'当前 · '+i.label:i.label)+'</b>　'+h(i.unverified?'回应原句待核':i.state)+(i.proof?'<br>「'+h(i.proof)+'」':'')+'</p>').join(''):''}
     ${basis(r)}
     ${anchors.length?'<h3>取舍相关页 · 待核</h3>'+sources+note('检索到的原句仅供查阅，不能据此认定领导发言成立。'):''}`;
 }

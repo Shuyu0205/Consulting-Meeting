@@ -117,11 +117,12 @@ export async function client(path,b,source){
  const identity=JSON.stringify([session,b.targets,b.seq,b.answer,b.lane,b.page,b.replyTo,b.asideSeat,b.heardAside,b.pickup]);
  if(checkpoint?.identity!==identity)checkpoint={identity,entries:new Map(),elapsed:0};
  const partial=checkpoint,started=Date.now();
+ const setupHash=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(setup))))));
  const run=async(phase,seat,input)=>{
   ctrl.signal.throwIfAborted();
   const key=JSON.stringify([phase,seat,input]);
   if(partial.entries.has(key))return partial.entries.get(key);
-  const reply=await api('infer',{session,setup,phase,seat,input,targets:b.targets,releaseToken:b.releaseToken},ctrl.signal);
+  const reply=await api('infer',{session,setup:{board:setup.board},setupHash,phase,seat,input,targets:b.targets,releaseToken:b.releaseToken},ctrl.signal);
   partial.entries.set(key,reply);
   return reply;
  };

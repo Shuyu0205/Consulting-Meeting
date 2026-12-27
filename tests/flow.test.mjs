@@ -15,10 +15,10 @@ function response(phase,seat,input,mode='normal'){
  const bridge=input.当轮?.主持动作;
  return {
   read:{inclination:'r',criterion:id,open:'O',refs},
-  plan:{endQuote:'',track:'k',topic:'scope',current:'k',change:'提出',delta:'',retired:'',conditions:[],unknowns:[],anchors:refs,closing:false},
+  plan:{active:'a',items:[{key:'a',label:'x',owner:'F',refs:['P1.1'],state:mode==='normal'||mode==='next'?'未议':'已回应',proof:'input A',reason:'x'}],endQuote:'',track:'k',topic:'scope',current:'k',change:'提出',delta:'',retired:'',conditions:[],unknowns:[],anchors:refs,closing:false},
   seat:{reason:'R',action:mode==='quiet'?'听取':'补充',text:mode==='quiet'?'':'T'+id,target:'@advisor',issue:'reserved',trust:'保持',support:'保持',trustReason:'',answerQuote:'',refs,hint:'h'},
   check:{fits:true,choice:true,facts:!foreign,conditions:true,authority:mode!=='authority',complete:true,position:true,role:'关联',contribution:bridge==='闭会'?'确认边界':'取舍主张',reason:'ok',missing:bridge==='闭会'?'':'n',evidence:refs},
-  host:{move:mode==='normal'?'发言':mode==='quiet'?'暂缓':mode==='next'?'转题':'闭会',pick:'M',addition:'F',interrupt:'',why:'w',focus:'y',bridge:'bridge',refs,met:true,notes:[]}
+  host:{move:mode==='normal'?'发言':mode==='quiet'?'暂缓':mode==='next'?'转题':'闭会',pick:mode==='next'?'':'M',addition:'F',interrupt:'',why:'w',focus:'y',bridge:'bridge',refs,met:true,notes:[]}
  }[phase];
 }
 test('no authority, missing facts, listening, agenda transition and close stay distinct',async()=>{

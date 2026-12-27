@@ -36,7 +36,7 @@ export function resultsOf(rows,manual=false){
  let chapter=0;
  for(const [i,row] of rows.entries()){
   if(rows[i-1]?.state==='transition'||(row.decision?.change==='转入新议题'&&i))chapter++;
-  chaptersAt.set(row.seq,chapter);
+  chaptersAt.set(row.seq,row.agenda?.book?.active||chapter);
  }
  const newest=new Map();
  for(const r of [...rows].reverse()){

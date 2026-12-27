@@ -96,7 +96,7 @@ test('6.15 client jobs exercise hosted Worker permission, three readings, indepe
   const input=JSON.parse(q.input);
   calls.push({phase,id:input.本席?.id||input.本职?.id,model:q.model});
   if(phase==='seat')assert.equal(input.会前看法可修正.criterion,input.本席.id);
-  const value={plan:{endQuote:'',track:'t',topic:'scope',current:'v1',change:'提出',delta:'',retired:'',conditions:[],unknowns:[],anchors:['P3.3'],closing:false},
+  const value={plan:{active:'a',items:[{key:'a',label:'x',owner:'F',refs:['P1.1'],state:'未议',proof:'',reason:'x'}],endQuote:'',track:'t',topic:'scope',current:'v1',change:'提出',delta:'',retired:'',conditions:[],unknowns:[],anchors:['P3.3'],closing:false},
   read:{inclination:'待核实',criterion:input.本职?.id,open:'w',refs:['P3.3']},
   seat:{reason:'有条件',action:'补充',text:'保留调整建议'+input.本席?.id,target:'@advisor',issue:'reserved',trust:'保持',support:'保持',trustReason:'',answerQuote:'',refs:['P3.3'],hint:'调整顺序'},
   host:{move:'发言',pick:'M',addition:'',interrupt:'',why:'ok',focus:'v1',bridge:'',refs:[],met:false,notes:[]},check:{fits:true,choice:true,facts:true,conditions:true,authority:true,complete:true,position:true,role:'关联',contribution:'取舍主张',reason:'依据',missing:'影响先后',evidence:['P3.3']}}[phase];
@@ -132,4 +132,36 @@ test('6.15 client jobs exercise hosted Worker permission, three readings, indepe
  assert.equal((await client('state/'+session)).results.length,2);
  assert.deepEqual((await client('job/'+cancel)).state,'cancelled');
  endTab();
+});
+
+test('compact authorized calls reject altered setup fingerprints, chairs or model destinations before transport',async t=>{
+ const {req,r}=await fixture();
+ let sent=0;
+ t.mock.method(globalThis,'fetch',()=>{sent++;throw Error()});
+ const {token:releaseToken}=await req('permission',{...r,enabled:true,confirmBilling:true});
+ const setupHash=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(r.setup))))));
+ const compact={...r,setupHash,setup:{board:r.setup.board},releaseToken,phase:'seat',seat:'F',input:{}};
+ await assert.rejects(req('infer',{...compact,setupHash:'other'}));
+ const altered=structuredClone(compact);
+ altered.setup.board.highest='T';
+ await assert.rejects(req('infer',altered));
+ const target=structuredClone(compact);
+ target.targets.seatModels.F={...r.targets.engine,model:'unconfirmed'};
+ await assert.rejects(req('infer',target));
+ assert.equal(sent,0);
+});
+
+test('a cancelled authorized call cannot begin upstream work during key resolution',async t=>{
+ const {env,r,req}=await fixture();
+ const {token:releaseToken}=await req('permission',{...r,enabled:true,confirmBilling:true});
+ let count=0;
+ t.mock.method(globalThis,'fetch',()=>{count++;throw Error()});
+ const ctrl=new AbortController();
+ const request=new Request(origin+'/api/infer',{method:'POST',signal:ctrl.signal,
+  headers:{'Content-Type':'application/json','X-Contra':'615',Origin:origin,'oai-authenticated-user-id':'owner'},
+  body:JSON.stringify({...r,releaseToken,phase:'plan',seat:'',input:{}})});
+ const pending=entry.fetch(request,env);
+ ctrl.abort();
+ assert(!(await pending).ok);
+ assert.equal(count,0);
 });

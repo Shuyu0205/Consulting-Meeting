@@ -63,7 +63,11 @@ async function token(env,user,m){
  return decrypt(env,JSON.stringify([user,m.credential,m.base]),p.box);
 }
 async function upstream(env,user,m,path,data,signal){
+ if(signal?.aborted)throw new PublicError('请求已取消。',499);
  const key=await token(env,user,m);
+ // Consent and key resolution are asynchronous. Do not start a chargeable
+ // upstream call if the client cancelled before the listener was attached.
+ if(signal?.aborted)throw new PublicError('请求已取消。',499);
  const ctrl=new AbortController(),cancel=()=>ctrl.abort(),timer=setTimeout(cancel,data?105000:20000);
  signal?.addEventListener('abort',cancel,{once:true});
  try{
@@ -115,8 +119,11 @@ export async function handle(req,env){
   await env.DB.prepare('DELETE FROM consent WHERE owner=? AND sid=?').bind(user,sid).run();return {enabled:false};
  }
  const {setup,targets}=b;
- assert(setup?.pages?.length&&setup.pages.length<=100&&setup.board?.people?.length>=3&&setup.board.people.length<=8&&targets?.engine,'请确认材料、模型及参会人。');
- const scope=await digest([setup,targets]);
+ // Bind the entire original setup at consent. Later calls send its digest and
+ // routing fields only. A change to a seat, chair, source or destination revokes it.
+ const compact=path==='infer'&&typeof b.setupHash==='string'&&!setup?.pages;
+ assert((compact||setup?.pages?.length&&setup.pages.length<=100)&&setup.board?.people?.length>=3&&setup.board.people.length<=8&&targets?.engine,'请确认材料、模型及参会人。');
+ const scope=await digest([compact?b.setupHash:await digest(setup),setup.board,targets]);
  if(path==='permission'){
   assert(b.enabled===true&&b.confirmBilling===true,'请确认授权范围。',403);
   const list=(await profiles(env,user)).providers;
